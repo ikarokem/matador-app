@@ -1,0 +1,780 @@
+/**
+ * Modul UI Ijin/Cuti — Matador Tahap 2
+ * Mendukung: Pengajuan (dengan kompresi gambar & draf offline), Persetujuan 1 tingkat,
+ * Ubah jenis sebelum Approved, Peringatan saldo & bentrok tim, Kalender Tim, dan Rekap Excel/PDF.
+ */
+window.MatadorCuti = (() => {
+  const DRAFT_KEY = 'matador:v1:cuti_draft';
+
+  function esc(str) {
+    return String(str === undefined || str === null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const state = {
+    tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap'
+    bootstrap: null,
+    filterStatus: '',
+    filterJenis: '',
+    search: '',
+    calMonth: new Date().toISOString().slice(0, 7),
+    calFilterDivisi: '',
+    calFilterJenis: '',
+    rekapBulan: '',
+    rekapData: null
+  };
+
+  function statusBadge(status) {
+    if (status === 'Approved') return '<span class="badge badge-success">✓ Approved</span>';
+    if (status === 'Ditolak') return '<span class="badge badge-danger">✕ Ditolak</span>';
+    if (status === 'Dibatalkan') return '<span class="badge badge-neutral">⊘ Dibatalkan</span>';
+    return '<span class="badge badge-warning">⏳ Menunggu</span>';
+  }
+
+  function jenisBadge(jenis) {
+    if (jenis === 'Cuti') return '<span class="badge badge-blue">Cuti</span>';
+    if (jenis === 'Sakit') return '<span class="badge badge-danger">Sakit</span>';
+    if (jenis === 'Khusus') return '<span class="badge badge-manual">Khusus</span>';
+    return '<span class="badge badge-neutral">Ijin</span>';
+  }
+
+  async function compressImageIfNeeded(file) {
+    if (!file) return null;
+    if (file.type === 'application/pdf') {
+      if (file.size > 2.5 * 1024 * 1024) throw new Error('Ukuran PDF maksimal 2.5 MB.');
+      const buf = await file.arrayBuffer();
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return { name: file.name, mimeType: 'application/pdf', base64: btoa(binary) };
+    }
+
+    if (!file.type.startsWith('image/')) {
+      throw new Error('Lampiran harus berupa gambar (JPG/PNG) atau PDF.');
+    }
+
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        i.src = imgUrl;
+      });
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      return {
+        name: file.name.replace(/\.[^.]+$/, '') + '.jpg',
+        mimeType: 'image/jpeg',
+        base64: dataUrl.split(',')[1]
+      };
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  }
+
+  async function render(deps) {
+    const { renderShell, callCuti, Store, Auth, toast, openModal, closeModal, formatTanggalId, Export } = deps;
+    const cached = Store.get('cuti_bootstrap');
+    if (cached && cached.data && !state.bootstrap) {
+      state.bootstrap = cached.data;
+    }
+
+    const b = state.bootstrap || {
+      role: Auth.getAppRole('ijin-cuti'),
+      tahun: new Date().getFullYear(),
+      saldoSaya: { jatah: 12, terpakai: 0, sisa: 12 },
+      teamMembers: [],
+      pengajuan: []
+    };
+
+    const role = b.role || Auth.getAppRole('ijin-cuti');
+    const canSeeTeam = role === 'Supervisor' || role === 'Leader';
+
+    const tabsHtml = `
+      <div class="tab-bar no-print">
+        <button type="button" class="tab-btn ${state.tab === 'pengajuan' ? 'active' : ''}" data-cuti-tab="pengajuan">Pengajuan & Saldo</button>
+        ${canSeeTeam ? `
+          <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
+          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Rekap & Saldo</button>
+        ` : ''}
+      </div>
+    `;
+
+    let tabBody = '';
+    if (state.tab === 'kalender' && canSeeTeam) {
+      tabBody = renderKalenderTab(b);
+    } else if (state.tab === 'rekap' && canSeeTeam) {
+      tabBody = renderRekapTab(b);
+    } else {
+      tabBody = renderPengajuanTab(b, role, formatTanggalId);
+    }
+
+    renderShell(`
+      <div class="page-header">
+        <div>
+          <h1 style="font-size:1.35rem;">Ijin / Cuti</h1>
+          <div style="font-size:0.85rem; color:var(--text-muted);">
+            Hak Anda: <span class="badge badge-blue">${esc(role || 'Karyawan')}</span> · Tahun ${esc(b.tahun)}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="btnAjukanCuti">+ Ajukan Ijin / Cuti</button>
+          <button type="button" class="btn btn-secondary btn-icon" id="btnRefreshCuti" title="Segarkan">↻</button>
+        </div>
+      </div>
+
+      ${tabsHtml}
+      <div id="cutiTabContent">${tabBody}</div>
+    `);
+
+    document.querySelectorAll('[data-cuti-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.getAttribute('data-cuti-tab');
+        if (state.tab === 'rekap' && !state.rekapData) {
+          fetchRekap(deps, false);
+        }
+        render(deps);
+      });
+    });
+
+    document.getElementById('btnRefreshCuti').addEventListener('click', () => fetchBootstrap(deps, true));
+    document.getElementById('btnAjukanCuti').addEventListener('click', () => showAjukanModal(deps, b));
+
+    bindTabEvents(deps, b);
+
+    if (!Store.isFresh(cached) || !state.bootstrap) {
+      fetchBootstrap(deps, false);
+    }
+  }
+
+  function renderPengajuanTab(b, role, formatTanggalId) {
+    const s = b.saldoSaya || { jatah: 12, terpakai: 0, sisa: 12 };
+    const filtered = (b.pengajuan || []).filter((p) => {
+      if (state.filterStatus && p.status !== state.filterStatus) return false;
+      if (state.filterJenis && p.jenis !== state.filterJenis) return false;
+      if (state.search) {
+        const hay = `${p.idPengajuan} ${p.idKaryawan} ${p.namaKaryawan} ${p.divisi} ${p.alasan}`.toLowerCase();
+        if (!hay.includes(state.search)) return false;
+      }
+      return true;
+    });
+
+    const listHtml = filtered.length === 0
+      ? `<div class="card"><p style="margin:0; color:var(--text-muted);">Belum ada pengajuan yang sesuai filter.</p></div>`
+      : filtered.map((p) => {
+        const isSup = role === 'Supervisor';
+        const user = window.MatadorAuth.getUser() || {};
+        const canCancelPending = p.status === 'Menunggu' && (isSup || p.idKaryawan === user.id || p.diajukanOleh === user.id);
+        const canCancelApproved = p.status === 'Approved' && isSup;
+        const onBehalf = p.diajukanOleh && p.diajukanOleh !== p.idKaryawan;
+
+        return `
+          <div class="card" style="margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <strong>${esc(p.namaKaryawan)}</strong>
+                  <span class="id-pill">${esc(p.idKaryawan)}</span>
+                  ${jenisBadge(p.jenis)}
+                  ${statusBadge(p.status)}
+                </div>
+                <div style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">
+                  ${esc(p.divisi)} · <span class="tabular" style="font-weight:600; color:var(--text-main);">${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}</span> (${esc(p.jumlahHari)} hari)
+                </div>
+              </div>
+              <div style="font-size:0.76rem; color:var(--text-muted);" class="tabular">${esc(p.idPengajuan)}</div>
+            </div>
+
+            <p style="margin:10px 0 8px; font-size:0.9rem;">${esc(p.alasan)}</p>
+
+            ${onBehalf ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:6px;">Diajukan atas nama oleh: <strong>${esc(p.namaPengaju)}</strong> (${esc(p.diajukanOleh)})</div>` : ''}
+
+            ${p.peringatanSaldo && isSup ? `
+              <div class="alert alert-warning" style="margin-bottom:8px; padding:8px 12px;">
+                ⚠️ <strong>Peringatan Saldo:</strong> Pengajuan Cuti (${esc(p.jumlahHari)} hari) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hari).
+              </div>
+            ` : ''}
+
+            ${p.peringatanBentrok && p.peringatanBentrok.bentrok && isSup ? `
+              <div class="alert alert-warning" style="margin-bottom:8px; padding:8px 12px;">
+                ⚠️ <strong>Bentrok Tim:</strong> Sudah ada ${esc(p.peringatanBentrok.jumlahLain)} anggota tim lain pada tanggal ini (${esc(p.peringatanBentrok.daftarLain.join(', '))}).
+              </div>
+            ` : ''}
+
+            ${p.catatan ? `<div style="font-size:0.84rem; background:var(--bg-subtle); padding:8px 10px; border-radius:8px; margin-bottom:8px;"><strong>Catatan Supervisor:</strong> ${esc(p.catatan)}</div>` : ''}
+
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px;">
+              <div>
+                ${p.lampiran ? `<a href="${esc(p.lampiran)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">📎 Lihat Lampiran</a>` : ''}
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses Persetujuan</button>` : ''}
+                ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
+                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan & Kembalikan Saldo</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+    return `
+      <div class="grid-stats" style="grid-template-columns:repeat(3, 1fr);">
+        <div class="stat-card">
+          <div class="stat-label">Jatah Cuti (${esc(s.tahun)})</div>
+          <div class="stat-value tabular">${esc(s.jatah)} <span style="font-size:0.85rem; font-weight:500;">hari</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Terpakai</div>
+          <div class="stat-value tabular">${esc(s.terpakai)} <span style="font-size:0.85rem; font-weight:500;">hari</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Sisa Saldo</div>
+          <div class="stat-value tabular" style="color:${s.sisa <= 0 ? 'var(--danger)' : 'var(--success)'};">${esc(s.sisa)} <span style="font-size:0.85rem; font-weight:500;">hari</span></div>
+        </div>
+      </div>
+
+      <div class="toolbar no-print">
+        <input type="search" id="cutiSearch" class="form-control search-box" placeholder="Cari nama, ID, divisi, atau alasan..." value="${esc(state.search)}">
+        <select id="cutiFilterStatus" class="form-control" style="max-width:160px;">
+          <option value="">Semua Status</option>
+          <option value="Menunggu" ${state.filterStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
+          <option value="Approved" ${state.filterStatus === 'Approved' ? 'selected' : ''}>Approved</option>
+          <option value="Ditolak" ${state.filterStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
+          <option value="Dibatalkan" ${state.filterStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
+        </select>
+        <select id="cutiFilterJenis" class="form-control" style="max-width:150px;">
+          <option value="">Semua Jenis</option>
+          <option value="Cuti" ${state.filterJenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
+          <option value="Sakit" ${state.filterJenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+          <option value="Ijin" ${state.filterJenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+          <option value="Khusus" ${state.filterJenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
+        </select>
+      </div>
+
+      ${listHtml}
+    `;
+  }
+
+  function renderKalenderTab(b) {
+    const [yr, mo] = state.calMonth.split('-').map(Number);
+    const daysInMonth = new Date(yr, mo, 0).getDate();
+    const firstDay = new Date(yr, mo - 1, 1).getDay(); // 0=Min
+    const divisiList = [...new Set((b.teamMembers || []).map((m) => m.divisi).filter(Boolean))].sort();
+
+    const activeLeaves = (b.pengajuan || []).filter((p) => {
+      if (p.status !== 'Approved' && p.status !== 'Menunggu') return false;
+      if (state.calFilterDivisi && p.divisi !== state.calFilterDivisi) return false;
+      if (state.calFilterJenis && p.jenis !== state.calFilterJenis) return false;
+      return true;
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) cells.push('<div class="cal-cell cal-empty"></div>');
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${yr}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const dayItems = activeLeaves.filter((p) => p.tanggalMulai <= iso && iso <= p.tanggalSelesai);
+      cells.push(`
+        <div class="cal-cell" data-cal-date="${iso}">
+          <div class="cal-day-num tabular">${d}</div>
+          <div class="cal-items">
+            ${dayItems.slice(0, 3).map((x) => `
+              <div class="cal-pill ${x.status === 'Approved' ? 'cal-approved' : 'cal-pending'}" title="${esc(x.namaKaryawan)} (${esc(x.jenis)})">
+                ${esc(x.namaKaryawan.split(' ')[0])}
+              </div>
+            `).join('')}
+            ${dayItems.length > 3 ? `<div style="font-size:0.7rem; color:var(--text-muted);">+${dayItems.length - 3} lagi</div>` : ''}
+          </div>
+        </div>
+      `);
+    }
+
+    const monthStart = `${state.calMonth}-01`;
+    const monthEnd = `${state.calMonth}-${String(daysInMonth).padStart(2, '0')}`;
+    const monthlyList = activeLeaves.filter((p) => p.tanggalMulai <= monthEnd && monthStart <= p.tanggalSelesai);
+
+    return `
+      <div class="toolbar">
+        <input type="month" id="calMonthPick" class="form-control" style="max-width:180px;" value="${esc(state.calMonth)}">
+        <select id="calDivisi" class="form-control" style="max-width:180px;">
+          <option value="">Semua Divisi</option>
+          ${divisiList.map((dv) => `<option value="${esc(dv)}" ${state.calFilterDivisi === dv ? 'selected' : ''}>${esc(dv)}</option>`).join('')}
+        </select>
+        <select id="calJenis" class="form-control" style="max-width:160px;">
+          <option value="">Semua Jenis</option>
+          <option value="Cuti" ${state.calFilterJenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
+          <option value="Sakit" ${state.calFilterJenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+          <option value="Ijin" ${state.calFilterJenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+          <option value="Khusus" ${state.calFilterJenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
+        </select>
+      </div>
+
+      <div class="card">
+        <div class="cal-weekdays">
+          <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+        </div>
+        <div class="cal-grid">${cells.join('')}</div>
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <h3 style="font-size:1rem; margin-bottom:10px;">Daftar Cuti / Ijin Bulan Ini (${monthlyList.length})</h3>
+        ${monthlyList.length === 0 ? '<p style="margin:0; color:var(--text-muted);">Tidak ada jadwal cuti/ijin di bulan ini.</p>' : `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Nama</th><th>Divisi</th><th>Jenis</th><th>Tanggal</th><th>Status</th></tr></thead>
+              <tbody>
+                ${monthlyList.map((p) => `
+                  <tr>
+                    <td><span class="id-pill">${esc(p.idKaryawan)}</span></td>
+                    <td><strong>${esc(p.namaKaryawan)}</strong></td>
+                    <td>${esc(p.divisi)}</td>
+                    <td>${jenisBadge(p.jenis)}</td>
+                    <td class="tabular">${esc(p.tanggalMulai)} s.d. ${esc(p.tanggalSelesai)} (${esc(p.jumlahHari)} hr)</td>
+                    <td>${statusBadge(p.status)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function renderRekapTab(b) {
+    const items = (state.rekapData && state.rekapData.items) ? state.rekapData.items : [];
+    const isSup = b.role === 'Supervisor';
+
+    return `
+      <div class="toolbar no-print">
+        <input type="month" id="rekapBulanPick" class="form-control" style="max-width:190px;" value="${esc(state.rekapBulan)}">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnMuatRekap">Terapkan Bulan</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnResetRekapBulan">1 Tahun Penuh</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnExportRekapXlsx">⬇️ Excel (.xlsx)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnPrintRekap">🖨️ PDF</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Nama</th><th>Divisi</th><th>Jatah</th><th>Terpakai</th><th>Sisa</th>
+              <th>Cuti</th><th>Sakit</th><th>Ijin</th><th>Khusus</th><th>Total Hr</th>
+              ${isSup ? '<th class="no-print">Aksi</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${items.length === 0
+              ? '<tr><td colspan="12" style="color:var(--text-muted);">Memuat data rekap saldo...</td></tr>'
+              : items.map((r) => `
+                <tr>
+                  <td><span class="id-pill">${esc(r.id)}</span></td>
+                  <td><strong>${esc(r.nama)}</strong></td>
+                  <td>${esc(r.divisi)}</td>
+                  <td class="tabular">${esc(r.jatah)}</td>
+                  <td class="tabular">${esc(r.terpakai)}</td>
+                  <td class="tabular"><strong style="color:${r.sisa <= 0 ? 'var(--danger)' : 'var(--success)'};">${esc(r.sisa)}</strong></td>
+                  <td class="tabular">${esc(r.hariCuti)}</td>
+                  <td class="tabular">${esc(r.hariSakit)}</td>
+                  <td class="tabular">${esc(r.hariIjin)}</td>
+                  <td class="tabular">${esc(r.hariKhusus)}</td>
+                  <td class="tabular"><strong>${esc(r.totalHari)}</strong></td>
+                  ${isSup ? `<td class="no-print"><button type="button" class="btn btn-secondary btn-sm" data-adj-id="${esc(r.id)}" data-adj-nama="${esc(r.nama)}" data-adj-jatah="${esc(r.jatah)}">Atur Jatah</button></td>` : ''}
+                </tr>
+              `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function bindTabEvents(deps, b) {
+    let timer;
+    document.getElementById('cutiSearch')?.addEventListener('input', (e) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        state.search = e.target.value.trim().toLowerCase();
+        render(deps);
+      }, 250);
+    });
+
+    document.getElementById('cutiFilterStatus')?.addEventListener('change', (e) => {
+      state.filterStatus = e.target.value;
+      render(deps);
+    });
+
+    document.getElementById('cutiFilterJenis')?.addEventListener('change', (e) => {
+      state.filterJenis = e.target.value;
+      render(deps);
+    });
+
+    document.querySelectorAll('[data-decide-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = (b.pengajuan || []).find((x) => x.idPengajuan === btn.getAttribute('data-decide-id'));
+        if (p) showDecideModal(deps, p);
+      });
+    });
+
+    document.querySelectorAll('[data-cancel-id]').forEach((btn) => {
+      btn.addEventListener('click', () => handleCancel(deps, btn.getAttribute('data-cancel-id')));
+    });
+
+    document.getElementById('calMonthPick')?.addEventListener('change', (e) => {
+      state.calMonth = e.target.value || state.calMonth;
+      render(deps);
+    });
+    document.getElementById('calDivisi')?.addEventListener('change', (e) => {
+      state.calFilterDivisi = e.target.value;
+      render(deps);
+    });
+    document.getElementById('calJenis')?.addEventListener('change', (e) => {
+      state.calFilterJenis = e.target.value;
+      render(deps);
+    });
+
+    document.getElementById('btnMuatRekap')?.addEventListener('click', () => {
+      state.rekapBulan = document.getElementById('rekapBulanPick').value;
+      fetchRekap(deps, true);
+    });
+    document.getElementById('btnResetRekapBulan')?.addEventListener('click', () => {
+      state.rekapBulan = '';
+      fetchRekap(deps, true);
+    });
+    document.getElementById('btnExportRekapXlsx')?.addEventListener('click', async () => {
+      const items = (state.rekapData && state.rekapData.items) || [];
+      if (items.length === 0) return deps.toast('Belum ada data rekap untuk diunduh.', 'warning');
+      try {
+        await deps.Export.exportRekapCutiXlsx(items, `Rekap_Cuti_Matador_${state.rekapBulan || b.tahun}.xlsx`);
+        deps.toast('Rekap Excel berhasil diunduh (ID bertipe teks).', 'success');
+      } catch (err) {
+        deps.toast(err.message, 'warning');
+      }
+    });
+    document.getElementById('btnPrintRekap')?.addEventListener('click', () => window.print());
+
+    document.querySelectorAll('[data-adj-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        showAdjustSaldoModal(deps, {
+          id: btn.getAttribute('data-adj-id'),
+          nama: btn.getAttribute('data-adj-nama'),
+          jatah: btn.getAttribute('data-adj-jatah'),
+          tahun: b.tahun
+        });
+      });
+    });
+  }
+
+  function showAjukanModal(deps, b) {
+    const { callCuti, openModal, closeModal, toast } = deps;
+    const role = b.role;
+    const user = window.MatadorAuth.getUser() || {};
+    const draft = (() => {
+      try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); } catch (e) { return {}; }
+    })();
+
+    const canOnBehalf = (role === 'Leader' || role === 'Supervisor') && (b.teamMembers || []).length > 0;
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    openModal(
+      'Ajukan Ijin / Cuti',
+      `
+      <form id="ajukanCutiForm">
+        ${canOnBehalf ? `
+          <div class="form-group">
+            <label class="form-label" for="cTarget">Ajukan Untuk</label>
+            <select id="cTarget" class="form-control">
+              ${b.teamMembers.map((m) => `<option value="${esc(m.id)}" ${(draft.idKaryawan || user.id) === m.id ? 'selected' : ''}>${esc(m.id)} — ${esc(m.nama)} (${esc(m.divisi)})</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+
+        <div class="form-group">
+          <label class="form-label" for="cJenis">Jenis Pengajuan</label>
+          <select id="cJenis" class="form-control" required>
+            <option value="Cuti" ${(draft.jenis || 'Cuti') === 'Cuti' ? 'selected' : ''}>Cuti (Mengurangi Saldo)</option>
+            <option value="Sakit" ${draft.jenis === 'Sakit' ? 'selected' : ''}>Sakit (Tidak Mengurangi Saldo)</option>
+            <option value="Ijin" ${draft.jenis === 'Ijin' ? 'selected' : ''}>Ijin (Tidak Mengurangi Saldo)</option>
+            <option value="Khusus" ${draft.jenis === 'Khusus' ? 'selected' : ''}>Khusus (Tidak Mengurangi Saldo)</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="cMulai">Tanggal Mulai</label>
+            <input type="date" id="cMulai" class="form-control" value="${esc(draft.tanggalMulai || todayIso)}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cSelesai">Tanggal Selesai</label>
+            <input type="date" id="cSelesai" class="form-control" value="${esc(draft.tanggalSelesai || todayIso)}" required>
+          </div>
+        </div>
+
+        <div id="cDurasiInfo" class="alert alert-info" style="padding:8px 12px;"></div>
+
+        <div class="form-group">
+          <label class="form-label" for="cAlasan">Alasan</label>
+          <textarea id="cAlasan" class="form-control" rows="3" required placeholder="Tuliskan alasan singkat dan jelas...">${esc(draft.alasan || '')}</textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cLampiran">Lampiran Opsional (Surat Dokter / Foto / PDF)</label>
+          <input type="file" id="cLampiran" class="form-control" accept="image/*,.pdf">
+          <div class="form-hint">Foto akan dikompres otomatis agar hemat kuota HP.</div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="btnKirimCuti" style="width:100%;">Kirim Pengajuan</button>
+      </form>
+      `
+    );
+
+    const updateDurasiPreview = () => {
+      const m = document.getElementById('cMulai').value;
+      const s = document.getElementById('cSelesai').value;
+      const j = document.getElementById('cJenis').value;
+      const box = document.getElementById('cDurasiInfo');
+      if (!m || !s) {
+        box.textContent = 'Pilih tanggal mulai dan selesai.';
+        return;
+      }
+      const d1 = new Date(m + 'T00:00:00Z');
+      const d2 = new Date(s + 'T00:00:00Z');
+      const days = Math.round((d2 - d1) / 86400000) + 1;
+      if (days <= 0) {
+        box.className = 'alert alert-danger';
+        box.textContent = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+        return;
+      }
+      const sisa = (b.saldoSaya && typeof b.saldoSaya.sisa === 'number') ? b.saldoSaya.sisa : 12;
+      const targetSelf = !document.getElementById('cTarget') || document.getElementById('cTarget').value === user.id;
+      if (j === 'Cuti' && targetSelf && days > sisa) {
+        box.className = 'alert alert-warning';
+        box.textContent = `Durasi: ${days} hari. Peringatan: melebihi sisa saldo Anda (${sisa} hari).`;
+      } else {
+        box.className = 'alert alert-info';
+        box.textContent = `Durasi pengajuan: ${days} hari.${j === 'Cuti' && targetSelf ? ` Sisa saldo Anda saat ini: ${sisa} hari.` : ''}`;
+      }
+
+      // Simpan draf lokal (ketahanan jaringan HP)
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        idKaryawan: document.getElementById('cTarget')?.value || user.id,
+        jenis: j,
+        tanggalMulai: m,
+        tanggalSelesai: s,
+        alasan: document.getElementById('cAlasan').value
+      }));
+    };
+
+    ['cMulai', 'cSelesai', 'cJenis', 'cAlasan', 'cTarget'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', updateDurasiPreview);
+      document.getElementById(id)?.addEventListener('input', updateDurasiPreview);
+    });
+    updateDurasiPreview();
+
+    document.getElementById('ajukanCutiForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnKirimCuti');
+      btn.disabled = true;
+      btn.textContent = 'Mengirim pengajuan...';
+
+      try {
+        const file = document.getElementById('cLampiran').files[0];
+        const lampiran = file ? await compressImageIfNeeded(file) : null;
+        const payload = {
+          idKaryawan: document.getElementById('cTarget')?.value || user.id,
+          jenis: document.getElementById('cJenis').value,
+          tanggalMulai: document.getElementById('cMulai').value,
+          tanggalSelesai: document.getElementById('cSelesai').value,
+          alasan: document.getElementById('cAlasan').value.trim(),
+          lampiran
+        };
+
+        const res = await callCuti('submitPengajuan', payload, { isWrite: true });
+        if (!res.success) {
+          toast(res.message, 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Kirim Pengajuan';
+          return;
+        }
+        localStorage.removeItem(DRAFT_KEY);
+        closeModal();
+        toast(res.message, res.data && res.data.peringatanSaldo ? 'warning' : 'success');
+        fetchBootstrap(deps, false);
+      } catch (err) {
+        toast(err.message + ' (Draf Anda aman tersimpan di perangkat)', 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Kirim Pengajuan';
+      }
+    });
+  }
+
+  function showDecideModal(deps, p) {
+    const { callCuti, openModal, closeModal, toast } = deps;
+    openModal(
+      `Persetujuan — ${p.namaKaryawan}`,
+      `
+      <div style="font-size:0.88rem; margin-bottom:12px;">
+        <div><strong>ID Pengajuan:</strong> <span class="tabular">${esc(p.idPengajuan)}</span></div>
+        <div><strong>Tanggal:</strong> ${esc(p.tanggalMulai)} s.d. ${esc(p.tanggalSelesai)} (${esc(p.jumlahHari)} hari)</div>
+        <div><strong>Alasan:</strong> ${esc(p.alasan)}</div>
+      </div>
+
+      ${p.peringatanSaldo ? `<div class="alert alert-warning">⚠️ Pengajuan Cuti (${esc(p.jumlahHari)} hr) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hr).</div>` : ''}
+      ${p.peringatanBentrok && p.peringatanBentrok.bentrok ? `<div class="alert alert-warning">⚠️ Bentrok tim: ${esc(p.peringatanBentrok.daftarLain.join(', '))}</div>` : ''}
+
+      <form id="decideForm">
+        <div class="form-group">
+          <label class="form-label" for="dJenis">Jenis Ijin (dapat diubah sebelum Approved)</label>
+          <select id="dJenis" class="form-control">
+            <option value="Cuti" ${p.jenis === 'Cuti' ? 'selected' : ''}>Cuti (Mengurangi Saldo)</option>
+            <option value="Sakit" ${p.jenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+            <option value="Ijin" ${p.jenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+            <option value="Khusus" ${p.jenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dCatatan">Catatan Supervisor</label>
+          <textarea id="dCatatan" class="form-control" rows="2" placeholder="Opsional untuk Approved, disarankan diisi jika Ditolak..."></textarea>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <button type="button" class="btn btn-danger" id="btnRejectCuti">✕ Tolak</button>
+          <button type="button" class="btn btn-primary" id="btnApproveCuti">✓ Setujui</button>
+        </div>
+      </form>
+      `
+    );
+
+    const submitDecision = async (keputusan) => {
+      const btnA = document.getElementById('btnApproveCuti');
+      const btnR = document.getElementById('btnRejectCuti');
+      btnA.disabled = true;
+      btnR.disabled = true;
+      try {
+        const res = await callCuti('decidePengajuan', {
+          idPengajuan: p.idPengajuan,
+          keputusan,
+          jenisBaru: document.getElementById('dJenis').value,
+          catatan: document.getElementById('dCatatan').value.trim()
+        }, { isWrite: true });
+        if (!res.success) {
+          toast(res.message, 'danger');
+          btnA.disabled = false;
+          btnR.disabled = false;
+          return;
+        }
+        closeModal();
+        toast(res.message, 'success');
+        fetchBootstrap(deps, false);
+      } catch (err) {
+        toast(err.message, 'danger');
+        btnA.disabled = false;
+        btnR.disabled = false;
+      }
+    };
+
+    document.getElementById('btnApproveCuti').addEventListener('click', () => submitDecision('Approved'));
+    document.getElementById('btnRejectCuti').addEventListener('click', () => submitDecision('Ditolak'));
+  }
+
+  async function handleCancel(deps, idPengajuan) {
+    if (!confirm(`Yakin ingin membatalkan pengajuan ${idPengajuan}?`)) return;
+    try {
+      const res = await deps.callCuti('cancelPengajuan', { idPengajuan }, { isWrite: true });
+      if (!res.success) {
+        deps.toast(res.message, 'danger');
+        return;
+      }
+      deps.toast(res.message, 'success');
+      fetchBootstrap(deps, false);
+    } catch (err) {
+      deps.toast(err.message, 'danger');
+    }
+  }
+
+  function showAdjustSaldoModal(deps, item) {
+    deps.openModal(
+      `Atur Jatah Cuti — ${item.nama}`,
+      `
+      <form id="adjSaldoForm">
+        <div class="form-group">
+          <label class="form-label" for="adjJatah">Jatah Cuti Tahun ${esc(item.tahun)} (Hari)</label>
+          <input type="number" id="adjJatah" class="form-control tabular" min="0" max="60" value="${esc(item.jatah)}" required>
+        </div>
+        <button type="submit" class="btn btn-primary" id="btnSaveAdj" style="width:100%;">Simpan Jatah Cuti</button>
+      </form>
+      `
+    );
+
+    document.getElementById('adjSaldoForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnSaveAdj');
+      btn.disabled = true;
+      try {
+        const res = await deps.callCuti('adjustSaldo', {
+          idKaryawan: item.id,
+          tahun: item.tahun,
+          jatah: Number(document.getElementById('adjJatah').value)
+        }, { isWrite: true });
+        if (!res.success) {
+          deps.toast(res.message, 'danger');
+          btn.disabled = false;
+          return;
+        }
+        deps.closeModal();
+        deps.toast(res.message, 'success');
+        fetchRekap(deps, false);
+      } catch (err) {
+        deps.toast(err.message, 'danger');
+        btn.disabled = false;
+      }
+    });
+  }
+
+  async function fetchBootstrap(deps, showToast) {
+    try {
+      const res = await deps.callCuti('bootstrap', {});
+      if (!res.success) {
+        if (showToast) deps.toast(res.message, 'danger');
+        return;
+      }
+      state.bootstrap = res.data;
+      deps.Store.set('cuti_bootstrap', res.data);
+      if (window.location.hash === '#/cuti') render(deps);
+      if (showToast) deps.toast('Data Ijin/Cuti diperbarui.', 'success');
+    } catch (err) {
+      if (showToast) deps.toast(err.message, 'danger');
+    }
+  }
+
+  async function fetchRekap(deps, showToast) {
+    try {
+      const res = await deps.callCuti('getRekapSaldo', { bulan: state.rekapBulan });
+      if (!res.success) {
+        if (showToast) deps.toast(res.message, 'danger');
+        return;
+      }
+      state.rekapData = res.data;
+      if (window.location.hash === '#/cuti') render(deps);
+      if (showToast) deps.toast('Rekap cuti dimuat.', 'success');
+    } catch (err) {
+      if (showToast) deps.toast(err.message, 'danger');
+    }
+  }
+
+  return { render };
+})();

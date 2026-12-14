@@ -1,0 +1,74 @@
+/**
+ * Konfigurasi Publik Frontend Matador
+ * ATURAN KEAMANAN: Jangan pernah menyimpan token, PIN, atau secret di file ini.
+ * Hanya URL Web App GAS (/exec) yang boleh berada di sini.
+ */
+window.MATADOR_DEFAULT_CONFIG = {
+  CORE_API_URL: 'https://script.google.com/macros/s/AKfycbzISnJkFLlEj9bZH5k-3arXhgRpPsyRNwiJsMmX-itH4ZkYLox7-l483JkM2HTyG931XA/exec',
+  KARYAWAN_API_URL: 'https://script.google.com/macros/s/AKfycbwmOypKzYko3T77ip6UTUPgRojTYdHweq5RMu2tVahWOafU2qT27UAsqNVZmp-a1hEjEQ/exec',
+  CUTI_API_URL: 'https://script.google.com/macros/s/AKfycbxlEqd-TVGmkGaf5GwhwGoQioCK8Q30ot_EoVXGlro3MAdi-eKAb_kJPi_SNuFwBkRjjQ/exec',
+  SHIFT_API_URL: 'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOY_JADWAL_SHIFT/exec',
+  ABSENSI_API_URL: 'https://script.google.com/macros/s/AKfycby_ircAH-G6g2aphCO6uuxo3plj1kpdAAZ8butf0YLdZGGZpuioKbQ3Xe2Ax-NlgIFn/exec',
+  STOK_BEVERAGE_API_URL: 'https://script.google.com/macros/s/AKfycbx-Y-6GH39HxgMh7WKPFc0IYmqfQbLW8qSPiGdO6eoUUwOW3-O00vVZIGvceoAtfU-5/exec',
+  STOK_CONSUMABLE_API_URL: 'https://script.google.com/macros/s/AKfycbwnqG79yrXmfQVg7M1Tx3K0EIc2Q8OheQrVX_dm8kDDtARyCaLkqC-RkDq2DUzkblgr/exec',
+  PETTY_CASH_API_URL: 'https://script.google.com/macros/s/AKfycbyXV--VzMr5A1Bej4SXbMxoWNvEShT_P9GMbTo1ZftKKeZL3Pb8Kvjirjz3lNzizRKu/exec',
+  PROJECT_API_URL: 'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOY_MONITORING_PROJECT/exec',
+  APP_VERSION: '2.0.0-lengkap'
+};
+
+window.MatadorConfig = {
+  STORAGE_KEY: 'matador:v1:endpoints',
+
+  getEndpoints() {
+    const def = window.MATADOR_DEFAULT_CONFIG;
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || '{}');
+      return {
+        CORE_API_URL: (saved.CORE_API_URL || def.CORE_API_URL).trim(),
+        KARYAWAN_API_URL: (saved.KARYAWAN_API_URL || def.KARYAWAN_API_URL).trim(),
+        CUTI_API_URL: (saved.CUTI_API_URL || def.CUTI_API_URL).trim(),
+        SHIFT_API_URL: (saved.SHIFT_API_URL || def.SHIFT_API_URL).trim(),
+        ABSENSI_API_URL: (saved.ABSENSI_API_URL || def.ABSENSI_API_URL).trim(),
+        STOK_BEVERAGE_API_URL: (saved.STOK_BEVERAGE_API_URL || def.STOK_BEVERAGE_API_URL).trim(),
+        STOK_CONSUMABLE_API_URL: (saved.STOK_CONSUMABLE_API_URL || def.STOK_CONSUMABLE_API_URL).trim(),
+        PETTY_CASH_API_URL: (saved.PETTY_CASH_API_URL || def.PETTY_CASH_API_URL).trim(),
+        PROJECT_API_URL: (saved.PROJECT_API_URL || def.PROJECT_API_URL).trim()
+      };
+    } catch (e) {
+      return { ...def };
+    }
+  },
+
+  saveEndpoints(obj) {
+    const clean = {};
+    Object.keys(obj || {}).forEach((k) => { clean[k] = String(obj[k] || '').trim(); });
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(clean));
+  },
+
+  APP_ENDPOINT_MAP: {
+    'data-karyawan': 'KARYAWAN_API_URL',
+    'ijin-cuti': 'CUTI_API_URL',
+    'jadwal-shift': 'SHIFT_API_URL',
+    'absensi-backup': 'ABSENSI_API_URL',
+    'stok-beverage': 'STOK_BEVERAGE_API_URL',
+    'stok-consumable': 'STOK_CONSUMABLE_API_URL',
+    'petty-cash': 'PETTY_CASH_API_URL',
+    'monitoring-project': 'PROJECT_API_URL'
+  },
+
+  isAppConfigured(appCode) {
+    const key = this.APP_ENDPOINT_MAP[appCode];
+    if (!key) return false;
+    const ep = this.getEndpoints();
+    const val = ep[key] || '';
+    return Boolean(val && !val.includes('GANTI_DENGAN_ID'));
+  },
+
+  isConfigured() {
+    const ep = this.getEndpoints();
+    return Boolean(
+      ep.CORE_API_URL && !ep.CORE_API_URL.includes('GANTI_DENGAN_ID') &&
+      ep.KARYAWAN_API_URL && !ep.KARYAWAN_API_URL.includes('GANTI_DENGAN_ID')
+    );
+  }
+};

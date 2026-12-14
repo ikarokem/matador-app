@@ -507,10 +507,10 @@ window.MatadorCuti = (() => {
         <div class="form-group">
           <label class="form-label" for="cJenis">Jenis Pengajuan</label>
           <select id="cJenis" class="form-control" required>
-            <option value="Cuti" ${(draft.jenis || 'Cuti') === 'Cuti' ? 'selected' : ''}>Cuti (Mengurangi Saldo)</option>
-            <option value="Sakit" ${draft.jenis === 'Sakit' ? 'selected' : ''}>Sakit (Tidak Mengurangi Saldo)</option>
-            <option value="Ijin" ${draft.jenis === 'Ijin' ? 'selected' : ''}>Ijin (Tidak Mengurangi Saldo)</option>
-            <option value="Khusus" ${draft.jenis === 'Khusus' ? 'selected' : ''}>Khusus (Tidak Mengurangi Saldo)</option>
+            <option value="Cuti" ${(draft.jenis || 'Cuti') === 'Cuti' ? 'selected' : ''}>Cuti</option>
+            <option value="Sakit" ${draft.jenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+            <option value="Ijin" ${draft.jenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+            <option value="Khusus" ${draft.jenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
           </select>
         </div>
 
@@ -641,7 +641,7 @@ window.MatadorCuti = (() => {
         <div class="form-group">
           <label class="form-label" for="dJenis">Jenis Ijin (dapat diubah sebelum Approved)</label>
           <select id="dJenis" class="form-control">
-            <option value="Cuti" ${p.jenis === 'Cuti' ? 'selected' : ''}>Cuti (Mengurangi Saldo)</option>
+            <option value="Cuti" ${p.jenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
             <option value="Sakit" ${p.jenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
             <option value="Ijin" ${p.jenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
             <option value="Khusus" ${p.jenis === 'Khusus' ? 'selected' : ''}>Khusus</option>

@@ -788,6 +788,22 @@ tr:last-child td {
   margin-bottom: 10px;
 }
 
+/* Blok warna merah muda untuk Sabtu/Minggu di Jadwal Shift */
+th.shift-weekend {
+  background: #FCE7F3 !important;
+  color: #9D174D !important;
+}
+td.shift-weekend {
+  background: #FDF2F8;
+}
+[data-theme="dark"] th.shift-weekend {
+  background: rgba(219, 39, 119, 0.28) !important;
+  color: #F9A8D4 !important;
+}
+[data-theme="dark"] td.shift-weekend {
+  background: rgba(219, 39, 119, 0.14);
+}
+
 /* Print PDF mode */
 @media print {
   .sidebar, .topbar, .bottom-nav, .no-print, .toolbar, .btn {

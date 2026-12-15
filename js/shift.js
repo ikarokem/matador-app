@@ -10,6 +10,14 @@ window.MatadorShift = (() => {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+  function getDayInfo(iso) {
+    const d = new Date(iso + 'T00:00:00Z');
+    const dow = d.getUTCDay();
+    return { dow, label: DAY_NAMES[dow] || '', isWeekend: dow === 0 || dow === 6 };
+  }
+
   function addDaysIso(iso, days) {
     const d = new Date(iso + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() + days);
@@ -111,6 +119,7 @@ window.MatadorShift = (() => {
         <span style="font-size:0.82rem; font-weight:700;">Kode Shift:</span>
         ${(d.kodeShifts || []).map((ks) => `<span class="badge badge-blue">${esc(ks.kode)} (${esc(ks.jamMulai)}-${esc(ks.jamSelesai)})</span>`).join('')}
         <span class="badge badge-success">Cuti Approved (Otomatis)</span>
+        <span class="badge" style="background:#FCE7F3; color:#9D174D;">Sabtu / Minggu</span>
       </div>
 
       <div class="table-wrap">
@@ -118,7 +127,10 @@ window.MatadorShift = (() => {
           <thead>
             <tr>
               <th style="position:sticky; left:0; background:var(--bg-subtle); z-index:2;">Karyawan</th>
-              ${dates.map((tgl) => `<th class="tabular" style="text-align:center;">${esc(tgl.slice(5))}</th>`).join('')}
+              ${dates.map((tgl) => {
+                const info = getDayInfo(tgl);
+                return `<th class="tabular ${info.isWeekend ? 'shift-weekend' : ''}" style="text-align:center;"><div>${esc(info.label)}</div><div>${esc(tgl.slice(5))}</div></th>`;
+              }).join('')}
             </tr>
           </thead>
           <tbody>
@@ -137,22 +149,24 @@ window.MatadorShift = (() => {
                   </td>
                   ${dates.map((tgl) => {
                     const key = `${tgl}::${k.id}`;
+                    const info = getDayInfo(tgl);
+                    const wkCls = info.isWeekend ? 'shift-weekend' : '';
                     const cutiJenis = cutiMap[key];
                     const curVal = state.draftEdits[key] !== undefined ? state.draftEdits[key] : (jadwalMap[key] || '');
                     const isEdited = state.draftEdits[key] !== undefined;
                     if (cutiJenis) {
                       return `
-                        <td style="text-align:center; background:var(--success-bg);">
+                        <td class="${wkCls}" style="text-align:center; background:var(--success-bg);">
                           <span class="badge badge-success">${esc(cutiJenis)}</span>
                           ${curVal && curVal !== 'OFF' ? `<div style="font-size:0.68rem; color:var(--danger); margin-top:2px;">Bentrok: ${esc(curVal)}</div>` : ''}
                         </td>
                       `;
                     }
                     if (!canEdit) {
-                      return `<td style="text-align:center;"><span class="badge ${curVal ? 'badge-blue' : 'badge-neutral'}">${esc(curVal || '-')}</span></td>`;
+                      return `<td class="${wkCls}" style="text-align:center;"><span class="badge ${curVal ? 'badge-blue' : 'badge-neutral'}">${esc(curVal || '-')}</span></td>`;
                     }
                     return `
-                      <td style="padding:4px;">
+                      <td class="${wkCls}" style="padding:4px;">
                         <select class="form-control" style="min-height:36px; padding:4px 6px; font-size:0.8rem; ${isEdited ? 'border-color:var(--blue-primary); border-width:2px;' : ''}" data-shift-cell="${esc(key)}">
                           <option value="">-</option>
                           ${(d.kodeShifts || []).map((ks) => `<option value="${esc(ks.kode)}" ${curVal === ks.kode ? 'selected' : ''}>${esc(ks.kode)}</option>`).join('')}

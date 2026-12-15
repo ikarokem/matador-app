@@ -21,18 +21,23 @@ window.MatadorConfig = {
 
   getEndpoints() {
     const def = window.MATADOR_DEFAULT_CONFIG;
+    const pick = (savedVal, defVal) => {
+      const s = String(savedVal || '').trim();
+      if (!s || s.includes('GANTI_DENGAN_ID')) return defVal.trim();
+      return s;
+    };
     try {
       const saved = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || '{}');
       return {
-        CORE_API_URL: (saved.CORE_API_URL || def.CORE_API_URL).trim(),
-        KARYAWAN_API_URL: (saved.KARYAWAN_API_URL || def.KARYAWAN_API_URL).trim(),
-        CUTI_API_URL: (saved.CUTI_API_URL || def.CUTI_API_URL).trim(),
-        SHIFT_API_URL: (saved.SHIFT_API_URL || def.SHIFT_API_URL).trim(),
-        ABSENSI_API_URL: (saved.ABSENSI_API_URL || def.ABSENSI_API_URL).trim(),
-        STOK_BEVERAGE_API_URL: (saved.STOK_BEVERAGE_API_URL || def.STOK_BEVERAGE_API_URL).trim(),
-        STOK_CONSUMABLE_API_URL: (saved.STOK_CONSUMABLE_API_URL || def.STOK_CONSUMABLE_API_URL).trim(),
-        PETTY_CASH_API_URL: (saved.PETTY_CASH_API_URL || def.PETTY_CASH_API_URL).trim(),
-        PROJECT_API_URL: (saved.PROJECT_API_URL || def.PROJECT_API_URL).trim()
+        CORE_API_URL: pick(saved.CORE_API_URL, def.CORE_API_URL),
+        KARYAWAN_API_URL: pick(saved.KARYAWAN_API_URL, def.KARYAWAN_API_URL),
+        CUTI_API_URL: pick(saved.CUTI_API_URL, def.CUTI_API_URL),
+        SHIFT_API_URL: pick(saved.SHIFT_API_URL, def.SHIFT_API_URL),
+        ABSENSI_API_URL: pick(saved.ABSENSI_API_URL, def.ABSENSI_API_URL),
+        STOK_BEVERAGE_API_URL: pick(saved.STOK_BEVERAGE_API_URL, def.STOK_BEVERAGE_API_URL),
+        STOK_CONSUMABLE_API_URL: pick(saved.STOK_CONSUMABLE_API_URL, def.STOK_CONSUMABLE_API_URL),
+        PETTY_CASH_API_URL: pick(saved.PETTY_CASH_API_URL, def.PETTY_CASH_API_URL),
+        PROJECT_API_URL: pick(saved.PROJECT_API_URL, def.PROJECT_API_URL)
       };
     } catch (e) {
       return { ...def };

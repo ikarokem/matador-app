@@ -1,7 +1,19 @@
 /**
- * Modul UI Petty Cash — Matador Tahap 4
+ * Modul UI Petty Cash — Matador
+ * Mendukung Kategori pengeluaran/pemasukan, filter bulan & kategori, nota Drive, dan persetujuan Supervisor.
  */
 window.MatadorPettyCash = (() => {
+  const KATEGORI_DEFAULT = [
+    'Operasional',
+    'Konsumsi / Pantry',
+    'Perlengkapan',
+    'Transportasi / Kurir',
+    'Maintenance',
+    'Kebersihan',
+    'Top Up Kas',
+    'Lainnya'
+  ];
+
   function esc(str) {
     return String(str === undefined || str === null ? '' : str)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -14,6 +26,7 @@ window.MatadorPettyCash = (() => {
 
   const state = {
     bulan: '',
+    kategori: '',
     data: null
   };
 
@@ -51,8 +64,9 @@ window.MatadorPettyCash = (() => {
   }
 
   async function render(deps) {
-    const { renderShell, Store, Auth } = deps;
-    const cached = Store.get('pc_bootstrap_' + state.bulan);
+    const { renderShell, Store, Auth, formatTanggalId } = deps;
+    const cacheKey = `pc_bootstrap_${state.bulan}_${state.kategori}`;
+    const cached = Store.get(cacheKey);
     if (cached && cached.data && !state.data) state.data = cached.data;
 
     const d = state.data || {
@@ -64,6 +78,13 @@ window.MatadorPettyCash = (() => {
     };
     const isSup = d.role === 'Supervisor';
     const canWrite = isSup || d.role === 'Leader';
+
+    const itemsFiltered = (d.items || []).filter((x) => {
+      if (state.kategori && (x.kategori || 'Operasional') !== state.kategori) return false;
+      return true;
+    });
+
+    const kategoriSet = [...new Set([...KATEGORI_DEFAULT, ...(d.items || []).map((x) => x.kategori).filter(Boolean)])];
 
     renderShell(`
       <div class="page-header">
@@ -95,27 +116,31 @@ window.MatadorPettyCash = (() => {
       </div>
 
       <div class="toolbar no-print">
-        <input type="month" id="pcBulanPick" class="form-control" style="max-width:190px;" value="${esc(state.bulan)}">
-        <button type="button" class="btn btn-secondary btn-sm" id="btnFilterPcBulan">Filter Bulan</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnResetPcBulan">Semua Periode</button>
+        <input type="month" id="pcBulanPick" class="form-control" style="max-width:175px;" value="${esc(state.bulan)}">
+        <select id="pcKatFilter" class="form-control" style="max-width:200px;">
+          <option value="">Semua Kategori</option>
+          ${kategoriSet.map((k) => `<option value="${esc(k)}" ${state.kategori === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnFilterPcBulan">Terapkan</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnResetPcBulan">Reset</button>
       </div>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Tanggal</th><th>ID</th><th>Jenis</th><th>Nominal</th><th>Keterangan</th>
+              <th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Nominal</th><th>Keterangan</th>
               <th>Nota</th><th>Saldo Berjalan</th><th>Status</th>${isSup ? '<th class="no-print">Aksi</th>' : ''}
             </tr>
           </thead>
           <tbody>
-            ${(d.items || []).length === 0
+            ${itemsFiltered.length === 0
               ? '<tr><td colspan="9" style="color:var(--text-muted);">Belum ada transaksi Petty Cash.</td></tr>'
-              : d.items.map((x) => `
+              : itemsFiltered.map((x) => `
                 <tr>
-                  <td class="tabular">${esc(x.tanggal)}</td>
-                  <td style="font-size:0.78rem;" class="tabular">${esc(x.idTransaksi)}</td>
+                  <td class="tabular" style="white-space:nowrap;">${formatTanggalId(x.tanggal)}</td>
                   <td><span class="badge ${x.jenis === 'masuk' ? 'badge-success' : 'badge-danger'}">${esc(x.jenis.toUpperCase())}</span></td>
+                  <td><span class="badge badge-blue">${esc(x.kategori || 'Operasional')}</span></td>
                   <td class="tabular"><strong>${rp(x.nominal)}</strong></td>
                   <td>${esc(x.keterangan)}<div style="font-size:0.74rem; color:var(--text-muted);">Pencatat: ${esc(x.pencatat)}</div></td>
                   <td>${x.lampiranNota ? `<a href="${esc(x.lampiranNota)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🧾 Nota</a>` : '-'}</td>
@@ -133,16 +158,22 @@ window.MatadorPettyCash = (() => {
     document.getElementById('btnPrintPc').addEventListener('click', () => window.print());
     document.getElementById('btnFilterPcBulan').addEventListener('click', () => {
       state.bulan = document.getElementById('pcBulanPick').value;
+      state.kategori = document.getElementById('pcKatFilter').value;
       fetchData(deps, true);
+    });
+    document.getElementById('pcKatFilter').addEventListener('change', (e) => {
+      state.kategori = e.target.value;
+      render(deps);
     });
     document.getElementById('btnResetPcBulan').addEventListener('click', () => {
       state.bulan = '';
+      state.kategori = '';
       fetchData(deps, true);
     });
     document.getElementById('btnExportPcCsv').addEventListener('click', () => {
       deps.Export.exportCsv(
-        ['ID Transaksi', 'Tanggal', 'Jenis', 'Nominal', 'Keterangan', 'Pencatat', 'Saldo Berjalan', 'Status'],
-        (d.items || []).map((x) => [x.idTransaksi, x.tanggal, x.jenis, x.nominal, x.keterangan, x.pencatat, x.saldoBerjalan, x.status]),
+        ['ID Transaksi', 'Tanggal', 'Jenis', 'Kategori', 'Nominal', 'Keterangan', 'Pencatat', 'Saldo Berjalan', 'Status'],
+        itemsFiltered.map((x) => [x.idTransaksi, x.tanggal, x.jenis, x.kategori || 'Operasional', x.nominal, x.keterangan, x.pencatat, x.saldoBerjalan, x.status]),
         `Petty_Cash_${state.bulan || 'Semua'}.csv`
       );
     });
@@ -178,6 +209,13 @@ window.MatadorPettyCash = (() => {
           </div>
         </div>
         <div class="form-group">
+          <label class="form-label" for="pcKategori">Kategori</label>
+          <input type="text" id="pcKategori" class="form-control" list="pcKategoriList" value="Operasional" required placeholder="Pilih atau ketik kategori...">
+          <datalist id="pcKategoriList">
+            ${KATEGORI_DEFAULT.map((k) => `<option value="${esc(k)}"></option>`).join('')}
+          </datalist>
+        </div>
+        <div class="form-group">
           <label class="form-label" for="pcNominal">Nominal (Rp)</label>
           <input type="number" id="pcNominal" class="form-control tabular" min="1" required placeholder="50000">
         </div>
@@ -194,6 +232,12 @@ window.MatadorPettyCash = (() => {
       `
     );
 
+    document.getElementById('pcJenis').addEventListener('change', (e) => {
+      const katInp = document.getElementById('pcKategori');
+      if (e.target.value === 'masuk') katInp.value = 'Top Up Kas';
+      else if (katInp.value === 'Top Up Kas') katInp.value = 'Operasional';
+    });
+
     document.getElementById('pcForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('btnSavePc');
@@ -205,6 +249,7 @@ window.MatadorPettyCash = (() => {
         const res = await deps.callPettyCash('catatTransaksi', {
           tanggal: document.getElementById('pcTanggal').value,
           jenis: document.getElementById('pcJenis').value,
+          kategori: document.getElementById('pcKategori').value.trim() || 'Operasional',
           nominal: Number(document.getElementById('pcNominal').value),
           keterangan: document.getElementById('pcKet').value.trim(),
           nota
@@ -228,13 +273,13 @@ window.MatadorPettyCash = (() => {
 
   async function fetchData(deps, showToast) {
     try {
-      const res = await deps.callPettyCash('bootstrap', { bulan: state.bulan });
+      const res = await deps.callPettyCash('bootstrap', { bulan: state.bulan, kategori: state.kategori });
       if (!res.success) {
         if (showToast) deps.toast(res.message, 'danger');
         return;
       }
       state.data = res.data;
-      deps.Store.set('pc_bootstrap_' + state.bulan, res.data);
+      deps.Store.set(`pc_bootstrap_${state.bulan}_${state.kategori}`, res.data);
       if (window.location.hash === '#/petty-cash') render(deps);
       if (showToast) deps.toast('Data Petty Cash diperbarui.', 'success');
     } catch (err) {

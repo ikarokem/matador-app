@@ -37,20 +37,25 @@
       .replace(/'/g, '&#39;');
   }
 
-  function formatTanggalId(isoDate) {
-    if (!isoDate) return '-';
-    const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return esc(isoDate);
-    const idx = parseInt(m[2], 10) - 1;
-    return `${m[3]} ${MONTHS_ID[idx] || m[2]} ${m[1]}`;
+  function formatTanggalId(val) {
+    if (!val) return '-';
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      const idx = parseInt(m[2], 10) - 1;
+      return `${m[3]} ${MONTHS_ID[idx] || m[2]} ${m[1]}`;
+    }
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      const dd = String(parsed.getDate()).padStart(2, '0');
+      const mm = MONTHS_ID[parsed.getMonth()] || '';
+      return `${dd} ${mm} ${parsed.getFullYear()}`;
+    }
+    return esc(s);
   }
 
   function formatWaktuWib(str) {
-    if (!str) return '-';
-    const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);
-    if (!m) return esc(str);
-    const idx = parseInt(m[2], 10) - 1;
-    return `${m[3]} ${MONTHS_ID[idx] || m[2]} ${m[1]} · ${m[4]} WIB`;
+    return formatTanggalId(str);
   }
 
   function toast(message, type = 'info') {
@@ -242,7 +247,7 @@
             <div style="display:flex; align-items:center; gap:12px;">
               <div class="brand-badge" style="width:44px; height:44px; font-size:1.25rem;">M</div>
               <div>
-                <h1 style="font-size:1.35rem;">Portal Matador</h1>
+                <h1 style="font-size:1.35rem;">Matador</h1>
                 <div style="font-size:0.82rem; color:var(--text-muted);">Masuk dengan ID Karyawan 8 digit</div>
               </div>
             </div>
@@ -1105,7 +1110,7 @@
       <div class="page-header">
         <div>
           <h1 style="font-size:1.35rem;">Manajemen Hak Akses</h1>
-          <div style="font-size:0.85rem; color:var(--text-muted);">Atur peran (Supervisor / Leader / Karyawan) per aplikasi</div>
+          <div style="font-size:0.85rem; color:var(--text-muted);">Pilih satu karyawan untuk mengatur banyak aplikasi sekaligus atau hapus akses</div>
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-primary btn-sm" id="btnAddAccess">+ Atur Hak Akses</button>
@@ -1116,7 +1121,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>ID</th><th>Nama Karyawan</th><th>Aplikasi</th><th>Peran</th><th>Diubah Oleh</th><th>Waktu</th><th>Aksi</th></tr>
+            <tr><th>ID</th><th>Nama Karyawan</th><th>Aplikasi</th><th>Peran</th><th>Diubah Oleh</th><th>Tanggal</th><th>Aksi</th></tr>
           </thead>
           <tbody>
             ${(d.hakAkses || []).length === 0
@@ -1128,9 +1133,10 @@
                   <td>${esc(a.aplikasi)}</td>
                   <td><span class="badge ${a.peran === 'Supervisor' ? 'badge-blue' : a.peran === 'Leader' ? 'badge-warning' : 'badge-neutral'}">${esc(a.peran)}</span></td>
                   <td class="tabular">${esc(a.diubahOleh || '-')}</td>
-                  <td class="tabular">${formatWaktuWib(a.waktu)}</td>
-                  <td>
-                    <button type="button" class="btn btn-secondary btn-sm" data-edit-acc="${esc(a.id)}|${esc(a.aplikasi)}|${esc(a.peran)}">Ubah</button>
+                  <td class="tabular">${formatTanggalId(a.waktu)}</td>
+                  <td style="white-space:nowrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-edit-acc="${esc(a.id)}">Ubah / Kelola</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-acc="${esc(a.id)}|${esc(a.aplikasi)}" title="Cabut akses">🗑️ Delete</button>
                   </td>
                 </tr>
               `).join('')}
@@ -1143,8 +1149,21 @@
     document.getElementById('btnAddAccess').addEventListener('click', () => showAccessModal(null));
     document.querySelectorAll('[data-edit-acc]').forEach((b) => {
       b.addEventListener('click', () => {
-        const [id, aplikasi, peran] = b.getAttribute('data-edit-acc').split('|');
-        showAccessModal({ id, aplikasi, peran });
+        showAccessModal(b.getAttribute('data-edit-acc'));
+      });
+    });
+    document.querySelectorAll('[data-del-acc]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const [id, aplikasi] = b.getAttribute('data-del-acc').split('|');
+        if (!confirm(`Cabut hak akses "${aplikasi}" dari ${nameMap[id] || id}?`)) return;
+        try {
+          const res = await callCore('saveAccess', { id, aplikasi, peran: 'CABUT' }, { isWrite: true });
+          if (!res.success) return toast(res.message, 'danger');
+          toast(res.message, 'success');
+          fetchAccessList(false);
+        } catch (err) {
+          toast(err.message, 'danger');
+        }
       });
     });
 
@@ -1169,56 +1188,137 @@
     }
   }
 
-  function showAccessModal(existing) {
-    const d = state.accessData || { karyawan: [], katalogAplikasi: [] };
-    const karOptions = (d.karyawan || [])
-      .map((k) => `<option value="${esc(k.id)}" ${existing && existing.id === k.id ? 'selected' : ''}>${esc(k.id)} — ${esc(k.nama)} (${esc(k.divisi)})</option>`)
-      .join('');
-    const appOptions = (d.katalogAplikasi || [])
-      .map((a) => `<option value="${esc(a.kode)}" ${existing && existing.aplikasi === a.kode ? 'selected' : ''}>${esc(a.nama)} (${esc(a.kode)})</option>`)
+  function showAccessModal(targetIdInit) {
+    const d = state.accessData || { hakAkses: [], karyawan: [], katalogAplikasi: [] };
+    const karList = d.karyawan || [];
+    if (karList.length === 0) {
+      toast('Data karyawan belum tersedia.', 'warning');
+      return;
+    }
+
+    const selectedIdInit = targetIdInit || karList[0].id;
+    const karOptions = karList
+      .map((k) => `<option value="${esc(k.id)}" ${selectedIdInit === k.id ? 'selected' : ''}>${esc(k.id)} — ${esc(k.nama)} (${esc(k.divisi)})</option>`)
       .join('');
 
+    const apps = d.katalogAplikasi || [];
+
     openModal(
-      existing ? 'Ubah / Cabut Hak Akses' : 'Tambah Hak Akses',
+      targetIdInit ? 'Ubah / Cabut Hak Akses Karyawan' : 'Atur Hak Akses Multi-Aplikasi',
       `
       <form id="accessForm">
         <div class="form-group">
           <label class="form-label" for="accKar">Karyawan</label>
-          <select id="accKar" class="form-control" ${existing ? 'disabled' : 'required'}>
+          <select id="accKar" class="form-control" ${targetIdInit ? 'disabled' : 'required'}>
             ${karOptions}
           </select>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="accApp">Aplikasi</label>
-          <select id="accApp" class="form-control" ${existing ? 'disabled' : 'required'}>
-            ${appOptions}
-          </select>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <label class="form-label" style="margin:0;">Pilih Aplikasi & Peran</label>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAccCheckAll">Pilih Semua</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAccUncheckAll">Kosongkan</button>
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="accRole">Peran</label>
-          <select id="accRole" class="form-control" required>
-            <option value="Karyawan" ${existing && existing.peran === 'Karyawan' ? 'selected' : ''}>Karyawan</option>
-            <option value="Leader" ${existing && existing.peran === 'Leader' ? 'selected' : ''}>Leader</option>
-            <option value="Supervisor" ${existing && existing.peran === 'Supervisor' ? 'selected' : ''}>Supervisor</option>
-            ${existing ? '<option value="CABUT">Cabut Hak Akses</option>' : ''}
-          </select>
-        </div>
-        <button type="submit" class="btn btn-primary" id="btnSaveAcc" style="width:100%;">Simpan Hak Akses</button>
+
+        <div id="accAppsChecklist" style="display:grid; gap:8px; margin-bottom:14px;"></div>
+
+        <button type="submit" class="btn btn-primary" id="btnSaveAcc" style="width:100%;">Simpan Perubahan Hak Akses</button>
       </form>
-      `
+      `,
+      true
     );
+
+    const renderChecklistForEmployee = (empId) => {
+      const existingMap = {};
+      (d.hakAkses || []).forEach((a) => {
+        if (a.id === empId) existingMap[a.aplikasi] = a.peran;
+      });
+      const box = document.getElementById('accAppsChecklist');
+      box.innerHTML = apps.map((app) => {
+        const curRole = existingMap[app.kode] || '';
+        const checked = Boolean(curRole);
+        return `
+          <div class="access-row-item">
+            <label style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1;">
+              <input type="checkbox" class="acc-chk" data-app="${esc(app.kode)}" ${checked ? 'checked' : ''} style="width:18px; height:18px;">
+              <div>
+                <div style="font-weight:600; font-size:0.9rem;">${esc(app.nama)}</div>
+                <div style="font-size:0.75rem; color:var(--text-muted);">${esc(app.kode)}</div>
+              </div>
+            </label>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <select class="form-control acc-role-sel" data-role-app="${esc(app.kode)}" style="min-height:36px; width:auto; padding:4px 10px; font-size:0.84rem;" ${checked ? '' : 'disabled'}>
+                <option value="Karyawan" ${curRole === 'Karyawan' || !curRole ? 'selected' : ''}>Karyawan</option>
+                <option value="Leader" ${curRole === 'Leader' ? 'selected' : ''}>Leader</option>
+                <option value="Supervisor" ${curRole === 'Supervisor' ? 'selected' : ''}>Supervisor</option>
+              </select>
+              ${checked ? `<button type="button" class="btn btn-danger btn-sm acc-del-btn" data-del-item="${esc(app.kode)}" title="Cabut akses ini">Delete</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      box.querySelectorAll('.acc-chk').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const code = chk.getAttribute('data-app');
+          const sel = box.querySelector(`[data-role-app="${code}"]`);
+          if (sel) sel.disabled = !chk.checked;
+        });
+      });
+
+      box.querySelectorAll('.acc-del-btn').forEach((btnDel) => {
+        btnDel.addEventListener('click', () => {
+          const code = btnDel.getAttribute('data-del-item');
+          const chk = box.querySelector(`.acc-chk[data-app="${code}"]`);
+          const sel = box.querySelector(`[data-role-app="${code}"]`);
+          if (chk) chk.checked = false;
+          if (sel) sel.disabled = true;
+          btnDel.remove();
+        });
+      });
+    };
+
+    renderChecklistForEmployee(selectedIdInit);
+
+    document.getElementById('accKar').addEventListener('change', (e) => {
+      renderChecklistForEmployee(e.target.value);
+    });
+
+    document.getElementById('btnAccCheckAll').addEventListener('click', () => {
+      document.querySelectorAll('#accAppsChecklist .acc-chk').forEach((chk) => {
+        chk.checked = true;
+        const sel = document.querySelector(`[data-role-app="${chk.getAttribute('data-app')}"]`);
+        if (sel) sel.disabled = false;
+      });
+    });
+
+    document.getElementById('btnAccUncheckAll').addEventListener('click', () => {
+      document.querySelectorAll('#accAppsChecklist .acc-chk').forEach((chk) => {
+        chk.checked = false;
+        const sel = document.querySelector(`[data-role-app="${chk.getAttribute('data-app')}"]`);
+        if (sel) sel.disabled = true;
+      });
+    });
 
     document.getElementById('accessForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const empId = targetIdInit || document.getElementById('accKar').value;
+      const items = apps.map((app) => {
+        const chk = document.querySelector(`.acc-chk[data-app="${app.kode}"]`);
+        const sel = document.querySelector(`[data-role-app="${app.kode}"]`);
+        return {
+          aplikasi: app.kode,
+          peran: chk && chk.checked ? sel.value : 'CABUT'
+        };
+      });
+
       const btn = document.getElementById('btnSaveAcc');
       btn.disabled = true;
       btn.textContent = 'Menyimpan...';
       try {
-        const res = await callCore('saveAccess', {
-          id: existing ? existing.id : document.getElementById('accKar').value,
-          aplikasi: existing ? existing.aplikasi : document.getElementById('accApp').value,
-          peran: document.getElementById('accRole').value
-        }, { isWrite: true });
+        const res = await callCore('saveAccessBatch', { id: empId, items }, { isWrite: true });
         if (!res.success) {
           toast(res.message, 'danger');
           return;
@@ -1339,7 +1439,8 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="sSession">Masa Berlaku Sesi (Jam)</label>
-          <input type="number" id="sSession" class="form-control tabular" min="1" max="168" value="${esc(s.durasi_sesi_jam || '12')}">
+          <input type="number" id="sSession" class="form-control tabular" min="1" max="8760" value="${esc(s.durasi_sesi_jam || '12')}">
+          <div class="form-hint">Maksimal 8760 jam (1 tahun).</div>
         </div>
         <div class="form-group">
           <label class="form-label" for="sCuti">Jatah Cuti Tahunan (Hari)</label>
@@ -1360,7 +1461,8 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="sRad">Radius (meter)</label>
-            <input type="number" id="sRad" class="form-control tabular" min="10" value="${esc(s.radius_lokasi_meter || '150')}">
+            <input type="number" id="sRad" class="form-control tabular" min="10" max="100000" value="${esc(s.radius_lokasi_meter || '150')}">
+            <div class="form-hint">Bisa diperluas (misal 5000–50000 m) untuk tugas luar; absen luar radius tetap diizinkan.</div>
           </div>
         </div>
         <button type="submit" class="btn btn-primary" id="btnSaveSet">Simpan Pengaturan</button>

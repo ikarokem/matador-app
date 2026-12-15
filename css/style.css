@@ -743,6 +743,51 @@ tr:last-child td {
   color: #FBBF24;
 }
 
+/* Warna-warni kartu aplikasi di Portal (hanya Mode Terang; Mode Gelap tetap netral) */
+:root:not([data-theme="dark"]) .app-card[data-app-code="data-karyawan"] { background: #EFF6FF; border-color: #BFDBFE; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="data-karyawan"] .app-icon-box { background: #DBEAFE; color: #1D4ED8; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="ijin-cuti"] { background: #ECFDF5; border-color: #A7F3D0; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="ijin-cuti"] .app-icon-box { background: #D1FAE5; color: #059669; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="jadwal-shift"] { background: #ECFEFF; border-color: #A5F3FC; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="jadwal-shift"] .app-icon-box { background: #CFFAFE; color: #0891B2; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="absensi-backup"] { background: #F5F3FF; border-color: #DDD6FE; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="absensi-backup"] .app-icon-box { background: #EDE9FE; color: #7C3AED; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="stok-beverage"] { background: #FFFBEB; border-color: #FDE68A; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="stok-beverage"] .app-icon-box { background: #FEF3C7; color: #D97706; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="stok-consumable"] { background: #F0FDFA; border-color: #99F6E4; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="stok-consumable"] .app-icon-box { background: #CCFBF1; color: #0D9488; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="petty-cash"] { background: #FFF1F2; border-color: #FECDD3; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="petty-cash"] .app-icon-box { background: #FFE4E6; color: #E11D48; }
+
+:root:not([data-theme="dark"]) .app-card[data-app-code="monitoring-project"] { background: #EEF2FF; border-color: #C7D2FE; }
+:root:not([data-theme="dark"]) .app-card[data-app-code="monitoring-project"] .app-icon-box { background: #E0E7FF; color: #4F46E5; }
+
+/* Multi-select Hak Akses & Multi-item Stok */
+.access-row-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-page);
+}
+
+.stok-item-row {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--bg-page);
+  margin-bottom: 10px;
+}
+
 /* Print PDF mode */
 @media print {
   .sidebar, .topbar, .bottom-nav, .no-print, .toolbar, .btn {

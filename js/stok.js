@@ -1,8 +1,10 @@
 /**
- * Modul UI Reusable untuk Stok Beverage & Stok Consumable — Matador Tahap 4
- * Satu modul dipakai untuk kedua aplikasi berdasarkan parameter appCode.
+ * Modul UI Reusable untuk Stok Beverage & Stok Consumable
+ * Mendukung: Tanggal Pencatatan (tanpa jam), Requestor, Lantai, dan multi-produk (+ Tambah Produk).
  */
 window.MatadorStok = (() => {
+  const LANTAI_DEFAULT = ['Basement', 'Ground / Lantai 1', 'Lantai 2', 'Lantai 3', 'Lantai 4', 'Lantai 5', 'Rooftop'];
+
   function esc(str) {
     return String(str === undefined || str === null ? '' : str)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -16,7 +18,7 @@ window.MatadorStok = (() => {
   };
 
   async function render(deps, appCode) {
-    const { renderShell, Store, Auth } = deps;
+    const { renderShell, Store, Auth, formatTanggalId } = deps;
     const isBeverage = appCode === 'stok-beverage';
     const title = isBeverage ? 'Stok Beverage' : 'Stok Consumable';
     const cacheKey = `stok_${appCode}`;
@@ -37,6 +39,11 @@ window.MatadorStok = (() => {
     const filteredBarang = (d.barang || []).filter((b) => {
       if (!state.search) return true;
       return `${b.kode} ${b.nama}`.toLowerCase().includes(state.search);
+    });
+
+    const filteredTrx = (d.transaksi || []).filter((t) => {
+      if (!state.search) return true;
+      return `${t.kodeBarang} ${t.namaBarang} ${t.requestor || ''} ${t.lantai || ''} ${t.keterangan || ''}`.toLowerCase().includes(state.search);
     });
 
     renderShell(`
@@ -61,10 +68,11 @@ window.MatadorStok = (() => {
         <button type="button" class="tab-btn ${state.tab === 'transaksi' ? 'active' : ''}" data-stok-tab="transaksi">Riwayat Transaksi</button>
       </div>
 
+      <div class="toolbar no-print">
+        <input type="search" id="stokSearch" class="form-control search-box" placeholder="${state.tab === 'barang' ? 'Cari kode atau nama barang...' : 'Cari barang, requestor, lantai, atau keterangan...'}" value="${esc(state.search)}">
+      </div>
+
       ${state.tab === 'barang' ? `
-        <div class="toolbar no-print">
-          <input type="search" id="stokSearch" class="form-control search-box" placeholder="Cari kode atau nama barang..." value="${esc(state.search)}">
-        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -93,13 +101,17 @@ window.MatadorStok = (() => {
       ` : `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Tanggal</th><th>Barang</th><th>Jenis</th><th>Jumlah</th><th>Keterangan</th><th>Pencatat</th></tr></thead>
+            <thead>
+              <tr><th>Tanggal</th><th>Requestor</th><th>Lantai</th><th>Barang</th><th>Jenis</th><th>Jumlah</th><th>Keterangan</th><th>Pencatat</th></tr>
+            </thead>
             <tbody>
-              ${(d.transaksi || []).length === 0
-                ? '<tr><td colspan="6" style="color:var(--text-muted);">Belum ada transaksi stok.</td></tr>'
-                : d.transaksi.map((t) => `
+              ${filteredTrx.length === 0
+                ? '<tr><td colspan="8" style="color:var(--text-muted);">Belum ada transaksi stok.</td></tr>'
+                : filteredTrx.map((t) => `
                   <tr>
-                    <td class="tabular">${esc(t.tanggal)}</td>
+                    <td class="tabular" style="white-space:nowrap;">${formatTanggalId(t.tanggal)}</td>
+                    <td><strong>${esc(t.requestor || '-')}</strong></td>
+                    <td>${esc(t.lantai || '-')}</td>
                     <td><strong>${esc(t.namaBarang)}</strong> <span class="id-pill">${esc(t.kodeBarang)}</span></td>
                     <td><span class="badge ${t.jenis === 'masuk' ? 'badge-success' : 'badge-danger'}">${esc(t.jenis.toUpperCase())}</span></td>
                     <td class="tabular"><strong>${esc(t.jumlah)}</strong></td>
@@ -132,11 +144,19 @@ window.MatadorStok = (() => {
     document.getElementById('btnRefreshStok').addEventListener('click', () => fetchData(deps, appCode, true));
     document.getElementById('btnPrintStok').addEventListener('click', () => window.print());
     document.getElementById('btnExportStokCsv').addEventListener('click', () => {
-      deps.Export.exportCsv(
-        ['Kode', 'Nama', 'Satuan', 'Stok Minimum', 'Stok Saat Ini'],
-        (d.barang || []).map((b) => [b.kode, b.nama, b.satuan, b.stokMinimum, b.stokSaatIni]),
-        `${appCode}_Matador.csv`
-      );
+      if (state.tab === 'transaksi') {
+        deps.Export.exportCsv(
+          ['Tanggal', 'Requestor', 'Lantai', 'Kode Barang', 'Nama Barang', 'Jenis', 'Jumlah', 'Keterangan', 'Pencatat'],
+          filteredTrx.map((t) => [formatTanggalId(t.tanggal), t.requestor || '', t.lantai || '', t.kodeBarang, t.namaBarang, t.jenis, t.jumlah, t.keterangan, t.pencatat]),
+          `${appCode}_Transaksi_Matador.csv`
+        );
+      } else {
+        deps.Export.exportCsv(
+          ['Kode', 'Nama', 'Satuan', 'Stok Minimum', 'Stok Saat Ini'],
+          (d.barang || []).map((b) => [b.kode, b.nama, b.satuan, b.stokMinimum, b.stokSaatIni]),
+          `${appCode}_Stok_Matador.csv`
+        );
+      }
     });
     document.getElementById('btnAddBarang')?.addEventListener('click', () => showBarangModal(deps, appCode, null));
     document.getElementById('btnTrxStok')?.addEventListener('click', () => showTrxModal(deps, appCode, d.barang || []));
@@ -202,17 +222,20 @@ window.MatadorStok = (() => {
 
   function showTrxModal(deps, appCode, barangList) {
     if (barangList.length === 0) return deps.toast('Tambahkan master barang terlebih dahulu.', 'warning');
+    const today = new Date().toISOString().slice(0, 10);
+    const barangOpts = barangList.map((b) =>
+      `<option value="${esc(b.kode)}">${esc(b.kode)} — ${esc(b.nama)} (Sisa: ${esc(b.stokSaatIni)} ${esc(b.satuan)})</option>`
+    ).join('');
+
     deps.openModal(
       'Catat Transaksi Stok',
       `
       <form id="trxStokForm">
-        <div class="form-group">
-          <label class="form-label" for="tBrg">Barang</label>
-          <select id="tBrg" class="form-control" required>
-            ${barangList.map((b) => `<option value="${esc(b.kode)}">${esc(b.kode)} — ${esc(b.nama)} (Sisa: ${esc(b.stokSaatIni)} ${esc(b.satuan)})</option>`).join('')}
-          </select>
-        </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="tTanggal">Tanggal Pencatatan</label>
+            <input type="date" id="tTanggal" class="form-control" value="${today}" required>
+          </div>
           <div class="form-group">
             <label class="form-label" for="tJenis">Jenis</label>
             <select id="tJenis" class="form-control">
@@ -220,30 +243,99 @@ window.MatadorStok = (() => {
               <option value="masuk">Barang Masuk</option>
             </select>
           </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
           <div class="form-group">
-            <label class="form-label" for="tJumlah">Jumlah</label>
-            <input type="number" id="tJumlah" class="form-control tabular" min="1" step="any" required>
+            <label class="form-label" for="tRequestor">Nama Requestor</label>
+            <input type="text" id="tRequestor" class="form-control" required placeholder="Nama peminta / penerima">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tLantai">Lantai</label>
+            <input type="text" id="tLantai" class="form-control" list="stokLantaiList" required placeholder="Contoh: Lantai 2">
+            <datalist id="stokLantaiList">
+              ${LANTAI_DEFAULT.map((l) => `<option value="${esc(l)}"></option>`).join('')}
+            </datalist>
           </div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="tKet">Keterangan</label>
-          <input type="text" id="tKet" class="form-control" placeholder="Contoh: Pemakaian shift sore / Pembelian">
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <label class="form-label" style="margin:0;">Daftar Produk</label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAddStokRow">+ Tambah Produk</button>
         </div>
-        <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Transaksi</button>
+
+        <div id="stokItemsContainer"></div>
+
+        <button type="submit" class="btn btn-primary" id="btnSaveTrxStok" style="width:100%; margin-top:6px;">Simpan Transaksi</button>
       </form>
-      `
+      `,
+      true
     );
+
+    const container = document.getElementById('stokItemsContainer');
+    const addProductRow = () => {
+      const idx = container.children.length + 1;
+      const rowEl = document.createElement('div');
+      rowEl.className = 'stok-item-row';
+      rowEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <strong style="font-size:0.82rem; color:var(--text-muted);">Produk #${idx}</strong>
+          ${idx > 1 ? '<button type="button" class="btn btn-danger btn-sm btn-rem-row" style="min-height:28px; padding:0 8px;">✕ Hapus</button>' : ''}
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <select class="form-control stok-item-kode" required>${barangOpts}</select>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+          <input type="number" class="form-control tabular stok-item-jml" min="1" step="any" placeholder="Jumlah" required>
+          <input type="text" class="form-control stok-item-ket" placeholder="Catatan item (opsional)">
+        </div>
+      `;
+      rowEl.querySelector('.btn-rem-row')?.addEventListener('click', () => {
+        rowEl.remove();
+        [...container.children].forEach((child, i) => {
+          const title = child.querySelector('strong');
+          if (title) title.textContent = `Produk #${i + 1}`;
+        });
+      });
+      container.appendChild(rowEl);
+    };
+
+    addProductRow();
+    document.getElementById('btnAddStokRow').addEventListener('click', addProductRow);
 
     document.getElementById('trxStokForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const res = await deps.callStok(appCode, 'catatTransaksi', {
-        kodeBarang: document.getElementById('tBrg').value,
-        jenis: document.getElementById('tJenis').value,
-        jumlah: Number(document.getElementById('tJumlah').value),
-        keterangan: document.getElementById('tKet').value.trim()
-      }, { isWrite: true });
-      if (res.success) { deps.closeModal(); deps.toast(res.message, 'success'); fetchData(deps, appCode, false); }
-      else deps.toast(res.message, 'danger');
+      const items = [...container.querySelectorAll('.stok-item-row')].map((row) => ({
+        kodeBarang: row.querySelector('.stok-item-kode').value,
+        jumlah: Number(row.querySelector('.stok-item-jml').value),
+        keterangan: row.querySelector('.stok-item-ket').value.trim()
+      }));
+
+      const btn = document.getElementById('btnSaveTrxStok');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      try {
+        const res = await deps.callStok(appCode, 'catatTransaksi', {
+          tanggal: document.getElementById('tTanggal').value,
+          jenis: document.getElementById('tJenis').value,
+          requestor: document.getElementById('tRequestor').value.trim(),
+          lantai: document.getElementById('tLantai').value.trim(),
+          items
+        }, { isWrite: true });
+        if (res.success) {
+          deps.closeModal();
+          deps.toast(res.message, 'success');
+          fetchData(deps, appCode, false);
+        } else {
+          deps.toast(res.message, 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Simpan Transaksi';
+        }
+      } catch (err) {
+        deps.toast(err.message, 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Simpan Transaksi';
+      }
     });
   }
 

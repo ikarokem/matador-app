@@ -100,7 +100,7 @@ window.MatadorAbsensi = (() => {
       </div>
 
       <div id="absenTabBody">
-        ${state.tab === 'riwayat' ? renderRiwayatTab(d) : (state.tab === 'fingerprint' && isSup ? renderFingerprintTab(d) : renderAbsenTab(d))}
+        ${state.tab === 'riwayat' ? renderRiwayatTab(d, deps.formatTanggalId) : (state.tab === 'fingerprint' && isSup ? renderFingerprintTab(d, deps.formatTanggalId) : renderAbsenTab(d, deps.formatTanggalId))}
       </div>
     `);
 
@@ -124,7 +124,7 @@ window.MatadorAbsensi = (() => {
     if (!Store.isFresh(cached) || !state.data) fetchData(deps, false);
   }
 
-  function renderAbsenTab(d) {
+  function renderAbsenTab(d, formatTanggalId) {
     const h = d.hariIniSaya;
     const sudahMasuk = Boolean(h && h.jamMasuk);
     const sudahPulang = Boolean(h && h.jamPulang);
@@ -132,7 +132,7 @@ window.MatadorAbsensi = (() => {
     return `
       <div class="card" style="max-width:560px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <h3 style="font-size:1.05rem;">Catat Kehadiran — ${esc(d.today)}</h3>
+          <h3 style="font-size:1.05rem;">Catat Kehadiran — ${formatTanggalId(d.today)}</h3>
           <span class="badge badge-manual">MANUAL/BACKUP</span>
         </div>
 
@@ -175,7 +175,7 @@ window.MatadorAbsensi = (() => {
     `;
   }
 
-  function renderRiwayatTab(d) {
+  function renderRiwayatTab(d, formatTanggalId) {
     const canVerify = d.role === 'Supervisor' || d.role === 'Leader';
     const isSup = d.role === 'Supervisor';
     return `
@@ -197,7 +197,7 @@ window.MatadorAbsensi = (() => {
               ? '<tr><td colspan="9" style="color:var(--text-muted);">Belum ada riwayat absen manual.</td></tr>'
               : d.manualList.map((m) => `
                 <tr>
-                  <td class="tabular">${esc(m.tanggal)}</td>
+                  <td class="tabular" style="white-space:nowrap;">${formatTanggalId(m.tanggal)}</td>
                   <td>
                     <strong>${esc(m.namaKaryawan)}</strong>
                     <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(m.idKaryawan)} · ${esc(m.divisi)}</div>
@@ -222,7 +222,7 @@ window.MatadorAbsensi = (() => {
     `;
   }
 
-  function renderFingerprintTab(d) {
+  function renderFingerprintTab(d, formatTanggalId) {
     return `
       <div class="card" style="margin-bottom:16px;">
         <h3 style="font-size:1rem; margin-bottom:8px;">Impor File Mesin Fingerprint (Excel / CSV)</h3>
@@ -247,7 +247,7 @@ window.MatadorAbsensi = (() => {
                   const isMismatch = f.hasilPencocokan && f.hasilPencocokan !== 'SESUAI';
                   return `
                     <tr>
-                      <td class="tabular">${esc(f.tanggal)}</td>
+                      <td class="tabular" style="white-space:nowrap;">${formatTanggalId(f.tanggal)}</td>
                       <td><strong>${esc(f.namaKaryawan)}</strong> <span class="id-pill">${esc(f.idKaryawan)}</span></td>
                       <td class="tabular">${esc(f.jamMasuk || '-')}</td>
                       <td class="tabular">${esc(f.jamPulang || '-')}</td>

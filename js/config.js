@@ -7,12 +7,12 @@ window.MATADOR_DEFAULT_CONFIG = {
   CORE_API_URL: 'https://script.google.com/macros/s/AKfycbzISnJkFLlEj9bZH5k-3arXhgRpPsyRNwiJsMmX-itH4ZkYLox7-l483JkM2HTyG931XA/exec',
   KARYAWAN_API_URL: 'https://script.google.com/macros/s/AKfycbwmOypKzYko3T77ip6UTUPgRojTYdHweq5RMu2tVahWOafU2qT27UAsqNVZmp-a1hEjEQ/exec',
   CUTI_API_URL: 'https://script.google.com/macros/s/AKfycbxlEqd-TVGmkGaf5GwhwGoQioCK8Q30ot_EoVXGlro3MAdi-eKAb_kJPi_SNuFwBkRjjQ/exec',
-  SHIFT_API_URL: 'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOY_JADWAL_SHIFT/exec',
+  SHIFT_API_URL: 'https://script.google.com/macros/s/AKfycbz5hfIwnFuImVGNq_b0_C_VWKA6jd6Kh9AstwqtGGc_qiaopZOhRRHD304r1eezSH3h/exec',
   ABSENSI_API_URL: 'https://script.google.com/macros/s/AKfycby_ircAH-G6g2aphCO6uuxo3plj1kpdAAZ8butf0YLdZGGZpuioKbQ3Xe2Ax-NlgIFn/exec',
   STOK_BEVERAGE_API_URL: 'https://script.google.com/macros/s/AKfycbx-Y-6GH39HxgMh7WKPFc0IYmqfQbLW8qSPiGdO6eoUUwOW3-O00vVZIGvceoAtfU-5/exec',
   STOK_CONSUMABLE_API_URL: 'https://script.google.com/macros/s/AKfycbwnqG79yrXmfQVg7M1Tx3K0EIc2Q8OheQrVX_dm8kDDtARyCaLkqC-RkDq2DUzkblgr/exec',
   PETTY_CASH_API_URL: 'https://script.google.com/macros/s/AKfycbyXV--VzMr5A1Bej4SXbMxoWNvEShT_P9GMbTo1ZftKKeZL3Pb8Kvjirjz3lNzizRKu/exec',
-  PROJECT_API_URL: 'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOY_MONITORING_PROJECT/exec',
+  PROJECT_API_URL: 'https://script.google.com/macros/s/AKfycbygiYbsIa0zuNk8-ED48OtHVnQh4YM2Wz3A8YYx_LoOq5HQjltxL61cLO6NA5TFqwK9/exec',
   APP_VERSION: '2.0.0-lengkap'
 };
 

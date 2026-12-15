@@ -1,4 +1,4 @@
-const CACHE_NAME = 'matador-pwa-v8';
+const CACHE_NAME = 'matador-pwa-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -46,14 +46,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Permintaan ke Google Apps Script atau non-GET tidak di-cache
+  // Permintaan ke Google Apps Script atau non-GET tidak ditangani Service Worker
   if (
     url.origin.includes('script.google.com') ||
     url.origin.includes('script.googleusercontent.com') ||
     url.origin !== self.location.origin ||
     event.request.method !== 'GET'
   ) {
-    event.respondWith(fetch(event.request));
     return;
   }
 

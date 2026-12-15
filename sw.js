@@ -1,4 +1,4 @@
-const CACHE_NAME = 'matador-pwa-v5';
+const CACHE_NAME = 'matador-pwa-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -21,7 +21,15 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        STATIC_ASSETS.map((url) =>
+          fetch(new Request(url, { cache: 'reload' }))
+            .then((res) => (res && res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -38,17 +46,28 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Permintaan ke Google Apps Script atau CDN eksternal tidak diambil dari cache PWA
+  // Permintaan ke Google Apps Script atau non-GET tidak di-cache
   if (
     url.origin.includes('script.google.com') ||
     url.origin.includes('script.googleusercontent.com') ||
+    url.origin !== self.location.origin ||
     event.request.method !== 'GET'
   ) {
     event.respondWith(fetch(event.request));
     return;
   }
 
+  // Network-First agar pembaruan kode langsung tampil saat online,
+  // fallback ke cache jika offline/sinyal terputus.
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((networkRes) => {
+        if (networkRes && networkRes.ok) {
+          const clone = networkRes.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return networkRes;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

@@ -1,5 +1,7 @@
 /**
- * Modul UI Monitoring Project — Matador Tahap 5
+ * Modul UI Monitoring Project — Matador
+ * - Daftar proyek & tugas, target selesai (format ringkas), dan update progres %.
+ * - Fallback otomatis daftar karyawan dari cache Core / Data Karyawan jika bootstrap belum selesai.
  */
 window.MatadorProject = (() => {
   function esc(str) {
@@ -20,8 +22,22 @@ window.MatadorProject = (() => {
     return '<span class="badge badge-neutral">Belum Mulai</span>';
   }
 
+  function resolveKaryawanList(deps, d) {
+    if (d && Array.isArray(d.karyawan) && d.karyawan.length > 0) return d.karyawan;
+    const karCache = deps.Store.get('karyawan_list');
+    if (karCache && karCache.data && Array.isArray(karCache.data.items) && karCache.data.items.length > 0) {
+      return karCache.data.items.filter((k) => k.statusAktif === 'Aktif');
+    }
+    const accCache = deps.Store.get('access_data');
+    if (accCache && accCache.data && Array.isArray(accCache.data.karyawan) && accCache.data.karyawan.length > 0) {
+      return accCache.data.karyawan.filter((k) => k.statusAktif === 'Aktif');
+    }
+    const me = deps.Auth.getUser();
+    return me && me.id ? [{ id: me.id, nama: me.nama, divisi: me.divisi || '-' }] : [];
+  }
+
   async function render(deps) {
-    const { renderShell, Store, Auth } = deps;
+    const { renderShell, Store, Auth, formatTanggalId } = deps;
     const cached = Store.get('project_bootstrap');
     if (cached && cached.data && !state.data) state.data = cached.data;
 
@@ -62,7 +78,7 @@ window.MatadorProject = (() => {
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                 <div>
                   <h3 style="font-size:1rem;">${esc(p.namaProyek)}</h3>
-                  <div style="font-size:0.8rem; color:var(--text-muted);">PJ: ${esc(p.namaPj)} · Target: <span class="tabular">${esc(p.targetSelesai)}</span></div>
+                  <div style="font-size:0.8rem; color:var(--text-muted);">PJ: ${esc(p.namaPj)} · Target: <span class="tabular">${formatTanggalId(p.targetSelesai)}</span></div>
                 </div>
                 ${statusBadge(p.status)}
               </div>
@@ -100,7 +116,7 @@ window.MatadorProject = (() => {
                   <td>${esc(projNameMap[t.idProyek] || t.idProyek)}</td>
                   <td><strong>${esc(t.namaTugas)}</strong></td>
                   <td>${esc(t.namaPj)} <span class="id-pill">${esc(t.penanggungJawab)}</span></td>
-                  <td class="tabular">${esc(t.targetSelesai)}</td>
+                  <td class="tabular" style="white-space:nowrap;">${formatTanggalId(t.targetSelesai)}</td>
                   <td class="tabular"><strong>${esc(t.progres)}%</strong></td>
                   <td>${statusBadge(t.status)}</td>
                   <td class="no-print"><button type="button" class="btn btn-secondary btn-sm" data-upd-prog="${esc(t.idTugas)}|${esc(t.namaTugas)}|${esc(t.progres)}">Update %</button></td>
@@ -120,13 +136,25 @@ window.MatadorProject = (() => {
     document.getElementById('btnExportProjCsv').addEventListener('click', () => {
       deps.Export.exportCsv(
         ['ID Tugas', 'Proyek', 'Nama Tugas', 'PJ ID', 'PJ Nama', 'Target Selesai', 'Progres %', 'Status'],
-        tugasFiltered.map((t) => [t.idTugas, projNameMap[t.idProyek] || t.idProyek, t.namaTugas, t.penanggungJawab, t.namaPj, t.targetSelesai, t.progres, t.status]),
+        tugasFiltered.map((t) => [t.idTugas, projNameMap[t.idProyek] || t.idProyek, t.namaTugas, t.penanggungJawab, t.namaPj, formatTanggalId(t.targetSelesai), t.progres, t.status]),
         'Monitoring_Project_Matador.csv'
       );
     });
 
-    document.getElementById('btnAddProyek')?.addEventListener('click', () => showProyekModal(deps, d.karyawan || []));
-    document.getElementById('btnAddTugas')?.addEventListener('click', () => showTugasModal(deps, d));
+    document.getElementById('btnAddProyek')?.addEventListener('click', async () => {
+      if (!state.data || !Array.isArray(state.data.karyawan) || state.data.karyawan.length === 0) {
+        await fetchData(deps, false, true);
+      }
+      showProyekModal(deps, resolveKaryawanList(deps, state.data || d));
+    });
+    document.getElementById('btnAddTugas')?.addEventListener('click', async () => {
+      if (!state.data || !Array.isArray(state.data.karyawan) || state.data.karyawan.length === 0) {
+        await fetchData(deps, false, true);
+      }
+      const cur = state.data || d;
+      showTugasModal(deps, { ...cur, karyawan: resolveKaryawanList(deps, cur) });
+    });
+
     document.querySelectorAll('[data-upd-prog]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [idTugas, namaTugas, prog] = btn.getAttribute('data-upd-prog').split('|');
@@ -134,27 +162,34 @@ window.MatadorProject = (() => {
       });
     });
 
-    if (!Store.isFresh(cached) || !state.data) fetchData(deps, false);
+    if (!Store.isFresh(cached) || !state.data) fetchData(deps, false, !state.data);
   }
 
   function showProyekModal(deps, karyawan) {
+    const today = new Date().toISOString().slice(0, 10);
+    const hasList = karyawan && karyawan.length > 0;
     deps.openModal(
       'Tambah Proyek Baru',
       `
       <form id="prjForm">
         <div class="form-group">
           <label class="form-label" for="prjNama">Nama Proyek</label>
-          <input type="text" id="prjNama" class="form-control" required>
+          <input type="text" id="prjNama" class="form-control" required placeholder="Contoh: Renovasi Area Bar">
         </div>
         <div class="form-group">
           <label class="form-label" for="prjPj">Penanggung Jawab</label>
-          <select id="prjPj" class="form-control" required>
-            ${karyawan.map((k) => `<option value="${esc(k.id)}">${esc(k.id)} — ${esc(k.nama)} (${esc(k.divisi)})</option>`).join('')}
-          </select>
+          ${hasList ? `
+            <select id="prjPj" class="form-control" required>
+              ${karyawan.map((k) => `<option value="${esc(k.id)}">${esc(k.id)} — ${esc(k.nama)} (${esc(k.divisi || '-')})</option>`).join('')}
+            </select>
+          ` : `
+            <input type="text" id="prjPj" class="form-control tabular" maxlength="8" required placeholder="Masukkan ID Karyawan 8 digit (contoh: 00000001)">
+            <div class="form-hint">Daftar karyawan belum termuat — ketik ID 8 digit atau klik Segarkan terlebih dahulu.</div>
+          `}
         </div>
         <div class="form-group">
           <label class="form-label" for="prjTarget">Target Selesai</label>
-          <input type="date" id="prjTarget" class="form-control" required>
+          <input type="date" id="prjTarget" class="form-control" value="${today}" required>
         </div>
         <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Proyek</button>
       </form>
@@ -165,7 +200,7 @@ window.MatadorProject = (() => {
       e.preventDefault();
       const res = await deps.callProject('saveProyek', {
         namaProyek: document.getElementById('prjNama').value.trim(),
-        penanggungJawab: document.getElementById('prjPj').value,
+        penanggungJawab: document.getElementById('prjPj').value.trim(),
         targetSelesai: document.getElementById('prjTarget').value
       }, { isWrite: true });
       if (res.success) { deps.closeModal(); deps.toast(res.message, 'success'); fetchData(deps, false); }
@@ -175,6 +210,8 @@ window.MatadorProject = (() => {
 
   function showTugasModal(deps, d) {
     if ((d.proyek || []).length === 0) return deps.toast('Buat proyek terlebih dahulu.', 'warning');
+    const today = new Date().toISOString().slice(0, 10);
+    const karyawan = d.karyawan || [];
     deps.openModal(
       'Tambah Tugas Proyek',
       `
@@ -191,13 +228,17 @@ window.MatadorProject = (() => {
         </div>
         <div class="form-group">
           <label class="form-label" for="tskPj">Penanggung Jawab</label>
-          <select id="tskPj" class="form-control" required>
-            ${(d.karyawan || []).map((k) => `<option value="${esc(k.id)}">${esc(k.id)} — ${esc(k.nama)}</option>`).join('')}
-          </select>
+          ${karyawan.length > 0 ? `
+            <select id="tskPj" class="form-control" required>
+              ${karyawan.map((k) => `<option value="${esc(k.id)}">${esc(k.id)} — ${esc(k.nama)}</option>`).join('')}
+            </select>
+          ` : `
+            <input type="text" id="tskPj" class="form-control tabular" maxlength="8" required placeholder="ID Karyawan 8 digit">
+          `}
         </div>
         <div class="form-group">
           <label class="form-label" for="tskTarget">Target Selesai</label>
-          <input type="date" id="tskTarget" class="form-control" required>
+          <input type="date" id="tskTarget" class="form-control" value="${today}" required>
         </div>
         <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Tugas</button>
       </form>
@@ -209,7 +250,7 @@ window.MatadorProject = (() => {
       const res = await deps.callProject('saveTugas', {
         idProyek: document.getElementById('tskPrj').value,
         namaTugas: document.getElementById('tskNama').value.trim(),
-        penanggungJawab: document.getElementById('tskPj').value,
+        penanggungJawab: document.getElementById('tskPj').value.trim(),
         targetSelesai: document.getElementById('tskTarget').value
       }, { isWrite: true });
       if (res.success) { deps.closeModal(); deps.toast(res.message, 'success'); fetchData(deps, false); }
@@ -245,11 +286,11 @@ window.MatadorProject = (() => {
     });
   }
 
-  async function fetchData(deps, showToast) {
+  async function fetchData(deps, showToast, showError) {
     try {
       const res = await deps.callProject('bootstrap', {});
       if (!res.success) {
-        if (showToast) deps.toast(res.message, 'danger');
+        if (showToast || showError) deps.toast(res.message, 'danger');
         return;
       }
       state.data = res.data;
@@ -257,7 +298,7 @@ window.MatadorProject = (() => {
       if (window.location.hash === '#/project') render(deps);
       if (showToast) deps.toast('Data proyek diperbarui.', 'success');
     } catch (err) {
-      if (showToast) deps.toast(err.message, 'danger');
+      if (showToast || showError) deps.toast(err.message, 'danger');
     }
   }
 

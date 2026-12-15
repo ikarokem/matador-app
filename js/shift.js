@@ -27,12 +27,13 @@ window.MatadorShift = (() => {
   const state = {
     startDate: mondayOfThisWeek(),
     daysCount: 7,
+    onlyAssigned: true,
     data: null,
     draftEdits: {} // key: `${tgl}::${id}` -> kodeShift
   };
 
   async function render(deps) {
-    const { renderShell, Store, Auth } = deps;
+    const { renderShell, Store, Auth, formatTanggalId } = deps;
     const endDate = addDaysIso(state.startDate, state.daysCount - 1);
     const cacheKey = `shift_${state.startDate}_${endDate}`;
     const cached = Store.get(cacheKey);
@@ -63,12 +64,22 @@ window.MatadorShift = (() => {
 
     const pendingCount = Object.keys(state.draftEdits).length;
 
+    const hasWorkingShift = (k) => dates.some((tgl) => {
+      const key = `${tgl}::${k.id}`;
+      const val = state.draftEdits[key] !== undefined ? state.draftEdits[key] : (jadwalMap[key] || '');
+      return Boolean(val && val.toUpperCase() !== 'OFF');
+    });
+
+    const displayedKaryawan = state.onlyAssigned
+      ? (d.karyawan || []).filter(hasWorkingShift)
+      : (d.karyawan || []);
+
     renderShell(`
       <div class="page-header">
         <div>
           <h1 style="font-size:1.35rem;">Jadwal Shift</h1>
           <div style="font-size:0.85rem; color:var(--text-muted);">
-            Hak Anda: <span class="badge badge-blue">${esc(d.role || 'Karyawan')}</span> · Periode ${esc(state.startDate)} s.d. ${esc(endDate)}
+            Hak Anda: <span class="badge badge-blue">${esc(d.role || 'Karyawan')}</span> · Periode ${formatTanggalId(state.startDate)} s.d. ${formatTanggalId(endDate)}
           </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
@@ -89,6 +100,10 @@ window.MatadorShift = (() => {
           <option value="30" ${state.daysCount === 30 ? 'selected' : ''}>30 Hari</option>
         </select>
         <button type="button" class="btn btn-secondary btn-sm" id="btnNextPeriod">Berikutnya →</button>
+        <label style="display:flex; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; cursor:pointer; padding:4px 8px;">
+          <input type="checkbox" id="chkOnlyAssigned" ${state.onlyAssigned ? 'checked' : ''} style="width:16px; height:16px;">
+          <span>Hanya yang bertugas (${displayedKaryawan.length}/${(d.karyawan || []).length})</span>
+        </label>
         ${canEdit && pendingCount > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="btnSaveShiftBatch">💾 Simpan (${pendingCount} perubahan)</button>` : ''}
       </div>
 
@@ -107,9 +122,14 @@ window.MatadorShift = (() => {
             </tr>
           </thead>
           <tbody>
-            ${(d.karyawan || []).length === 0
-              ? `<tr><td colspan="${dates.length + 1}" style="color:var(--text-muted);">Memuat jadwal...</td></tr>`
-              : d.karyawan.map((k) => `
+            ${displayedKaryawan.length === 0
+              ? `<tr><td colspan="${dates.length + 1}" style="color:var(--text-muted); padding:18px;">
+                  ${(d.karyawan || []).length === 0
+                    ? 'Memuat jadwal...'
+                    : `Belum ada karyawan yang bertugas pada periode ini. ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="btnShowAllShift" style="margin-left:8px;">Tampilkan Semua Karyawan untuk Menyusun</button>' : ''}`
+                  }
+                </td></tr>`
+              : displayedKaryawan.map((k) => `
                 <tr>
                   <td style="position:sticky; left:0; background:var(--bg-surface); z-index:1; white-space:nowrap;">
                     <strong>${esc(k.nama)}</strong>
@@ -176,6 +196,14 @@ window.MatadorShift = (() => {
       });
     });
 
+    document.getElementById('chkOnlyAssigned').addEventListener('change', (e) => {
+      state.onlyAssigned = e.target.checked;
+      render(deps);
+    });
+    document.getElementById('btnShowAllShift')?.addEventListener('click', () => {
+      state.onlyAssigned = false;
+      render(deps);
+    });
     document.getElementById('btnSaveShiftBatch')?.addEventListener('click', () => saveBatch(deps));
     document.getElementById('btnCopyPrevWeek')?.addEventListener('click', () => copyPrevPeriod(deps));
     document.getElementById('btnManageKodeShift')?.addEventListener('click', () => showKodeShiftModal(deps, d));
@@ -183,7 +211,7 @@ window.MatadorShift = (() => {
     document.getElementById('btnPrintShift').addEventListener('click', () => window.print());
     document.getElementById('btnExportShiftCsv').addEventListener('click', () => {
       const headers = ['ID Karyawan', 'Nama', 'Divisi', ...dates];
-      const rows = (d.karyawan || []).map((k) => [
+      const rows = displayedKaryawan.map((k) => [
         k.id, k.nama, k.divisi,
         ...dates.map((tgl) => cutiMap[`${tgl}::${k.id}`] ? `CUTI:${cutiMap[`${tgl}::${k.id}`]}` : (jadwalMap[`${tgl}::${k.id}`] || '-'))
       ]);

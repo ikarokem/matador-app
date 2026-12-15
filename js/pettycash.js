@@ -1,17 +1,19 @@
 /**
  * Modul UI Petty Cash — Matador
- * Mendukung Kategori pengeluaran/pemasukan, filter bulan & kategori, nota Drive, dan persetujuan Supervisor.
+ * - Catat Transaksi (dengan Kategori dari master)
+ * - Ubah / Delete Transaksi (Supervisor, otomatis hitung ulang Saldo Berjalan)
+ * - Kelola Kategori (Tambah / Edit / Delete untuk Supervisor)
  */
 window.MatadorPettyCash = (() => {
-  const KATEGORI_DEFAULT = [
-    'Operasional',
-    'Konsumsi / Pantry',
-    'Perlengkapan',
-    'Transportasi / Kurir',
-    'Maintenance',
-    'Kebersihan',
-    'Top Up Kas',
-    'Lainnya'
+  const KATEGORI_FALLBACK = [
+    { nama: 'Operasional', tipe: 'keluar' },
+    { nama: 'Konsumsi / Pantry', tipe: 'keluar' },
+    { nama: 'Perlengkapan', tipe: 'keluar' },
+    { nama: 'Transportasi / Kurir', tipe: 'keluar' },
+    { nama: 'Maintenance', tipe: 'keluar' },
+    { nama: 'Kebersihan', tipe: 'keluar' },
+    { nama: 'Top Up Kas', tipe: 'masuk' },
+    { nama: 'Lainnya', tipe: 'semua' }
   ];
 
   function esc(str) {
@@ -63,6 +65,13 @@ window.MatadorPettyCash = (() => {
     }
   }
 
+  function getKategoriList(d) {
+    const list = (d && Array.isArray(d.kategoriList) && d.kategoriList.length > 0)
+      ? d.kategoriList
+      : KATEGORI_FALLBACK;
+    return list;
+  }
+
   async function render(deps) {
     const { renderShell, Store, Auth, formatTanggalId } = deps;
     const cacheKey = `pc_bootstrap_${state.bulan}_${state.kategori}`;
@@ -74,17 +83,19 @@ window.MatadorPettyCash = (() => {
       saldoSaatIni: 0,
       totalMasuk: 0,
       totalKeluar: 0,
+      kategoriList: KATEGORI_FALLBACK,
       items: []
     };
     const isSup = d.role === 'Supervisor';
     const canWrite = isSup || d.role === 'Leader';
+    const katList = getKategoriList(d);
 
     const itemsFiltered = (d.items || []).filter((x) => {
       if (state.kategori && (x.kategori || 'Operasional') !== state.kategori) return false;
       return true;
     });
 
-    const kategoriSet = [...new Set([...KATEGORI_DEFAULT, ...(d.items || []).map((x) => x.kategori).filter(Boolean)])];
+    const filterKatNames = [...new Set([...katList.map((k) => k.nama), ...(d.items || []).map((x) => x.kategori).filter(Boolean)])];
 
     renderShell(`
       <div class="page-header">
@@ -94,6 +105,7 @@ window.MatadorPettyCash = (() => {
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
           ${canWrite ? `<button type="button" class="btn btn-primary btn-sm" id="btnAddPc">+ Catat Kas</button>` : ''}
+          ${isSup ? `<button type="button" class="btn btn-secondary btn-sm" id="btnManageKat">⚙️ Kategori</button>` : ''}
           <button type="button" class="btn btn-secondary btn-sm" id="btnExportPcCsv">⬇️ CSV</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnPrintPc">🖨️ PDF</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshPc">↻</button>
@@ -119,7 +131,7 @@ window.MatadorPettyCash = (() => {
         <input type="month" id="pcBulanPick" class="form-control" style="max-width:175px;" value="${esc(state.bulan)}">
         <select id="pcKatFilter" class="form-control" style="max-width:200px;">
           <option value="">Semua Kategori</option>
-          ${kategoriSet.map((k) => `<option value="${esc(k)}" ${state.kategori === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}
+          ${filterKatNames.map((k) => `<option value="${esc(k)}" ${state.kategori === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}
         </select>
         <button type="button" class="btn btn-secondary btn-sm" id="btnFilterPcBulan">Terapkan</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnResetPcBulan">Reset</button>
@@ -146,7 +158,12 @@ window.MatadorPettyCash = (() => {
                   <td>${x.lampiranNota ? `<a href="${esc(x.lampiranNota)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🧾 Nota</a>` : '-'}</td>
                   <td class="tabular"><strong>${rp(x.saldoBerjalan)}</strong></td>
                   <td><span class="badge ${x.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${esc(x.status)}</span></td>
-                  ${isSup ? `<td class="no-print">${x.status !== 'Approved' ? `<button type="button" class="btn btn-primary btn-sm" data-app-pc="${esc(x.idTransaksi)}">Setujui</button>` : '-'}</td>` : ''}
+                  ${isSup ? `
+                    <td class="no-print" style="white-space:nowrap;">
+                      ${x.status !== 'Approved' ? `<button type="button" class="btn btn-primary btn-sm" data-app-pc="${esc(x.idTransaksi)}">Setujui</button>` : ''}
+                      <button type="button" class="btn btn-secondary btn-sm" data-edit-pc="${esc(x.idTransaksi)}">Ubah</button>
+                    </td>
+                  ` : ''}
                 </tr>
               `).join('')}
           </tbody>
@@ -173,11 +190,14 @@ window.MatadorPettyCash = (() => {
     document.getElementById('btnExportPcCsv').addEventListener('click', () => {
       deps.Export.exportCsv(
         ['ID Transaksi', 'Tanggal', 'Jenis', 'Kategori', 'Nominal', 'Keterangan', 'Pencatat', 'Saldo Berjalan', 'Status'],
-        itemsFiltered.map((x) => [x.idTransaksi, x.tanggal, x.jenis, x.kategori || 'Operasional', x.nominal, x.keterangan, x.pencatat, x.saldoBerjalan, x.status]),
+        itemsFiltered.map((x) => [x.idTransaksi, formatTanggalId(x.tanggal), x.jenis, x.kategori || 'Operasional', x.nominal, x.keterangan, x.pencatat, x.saldoBerjalan, x.status]),
         `Petty_Cash_${state.bulan || 'Semua'}.csv`
       );
     });
-    document.getElementById('btnAddPc')?.addEventListener('click', () => showPcModal(deps));
+
+    document.getElementById('btnAddPc')?.addEventListener('click', () => showPcModal(deps, katList));
+    document.getElementById('btnManageKat')?.addEventListener('click', () => showKategoriModal(deps, katList));
+
     document.querySelectorAll('[data-app-pc]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const res = await deps.callPettyCash('approveTransaksi', { idTransaksi: btn.getAttribute('data-app-pc') }, { isWrite: true });
@@ -186,10 +206,22 @@ window.MatadorPettyCash = (() => {
       });
     });
 
+    document.querySelectorAll('[data-edit-pc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const trx = (d.items || []).find((x) => x.idTransaksi === btn.getAttribute('data-edit-pc'));
+        if (trx) showEditPcModal(deps, katList, trx);
+      });
+    });
+
     if (!Store.isFresh(cached) || !state.data) fetchData(deps, false);
   }
 
-  function showPcModal(deps) {
+  function buildKatOptions(katList, selectedName) {
+    const names = [...new Set([...katList.map((k) => k.nama), selectedName].filter(Boolean))];
+    return names.map((n) => `<option value="${esc(n)}" ${selectedName === n ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  }
+
+  function showPcModal(deps, katList) {
     const today = new Date().toISOString().slice(0, 10);
     deps.openModal(
       'Catat Transaksi Petty Cash',
@@ -210,10 +242,9 @@ window.MatadorPettyCash = (() => {
         </div>
         <div class="form-group">
           <label class="form-label" for="pcKategori">Kategori</label>
-          <input type="text" id="pcKategori" class="form-control" list="pcKategoriList" value="Operasional" required placeholder="Pilih atau ketik kategori...">
-          <datalist id="pcKategoriList">
-            ${KATEGORI_DEFAULT.map((k) => `<option value="${esc(k)}"></option>`).join('')}
-          </datalist>
+          <select id="pcKategori" class="form-control" required>
+            ${buildKatOptions(katList, (katList[0] && katList[0].nama) || 'Operasional')}
+          </select>
         </div>
         <div class="form-group">
           <label class="form-label" for="pcNominal">Nominal (Rp)</label>
@@ -233,9 +264,13 @@ window.MatadorPettyCash = (() => {
     );
 
     document.getElementById('pcJenis').addEventListener('change', (e) => {
-      const katInp = document.getElementById('pcKategori');
-      if (e.target.value === 'masuk') katInp.value = 'Top Up Kas';
-      else if (katInp.value === 'Top Up Kas') katInp.value = 'Operasional';
+      const katSel = document.getElementById('pcKategori');
+      if (e.target.value === 'masuk') {
+        const hasTopUp = [...katSel.options].some((o) => o.value === 'Top Up Kas');
+        if (hasTopUp) katSel.value = 'Top Up Kas';
+      } else if (katSel.value === 'Top Up Kas') {
+        katSel.value = (katList[0] && katList[0].nama) || 'Operasional';
+      }
     });
 
     document.getElementById('pcForm').addEventListener('submit', async (e) => {
@@ -249,7 +284,7 @@ window.MatadorPettyCash = (() => {
         const res = await deps.callPettyCash('catatTransaksi', {
           tanggal: document.getElementById('pcTanggal').value,
           jenis: document.getElementById('pcJenis').value,
-          kategori: document.getElementById('pcKategori').value.trim() || 'Operasional',
+          kategori: document.getElementById('pcKategori').value,
           nominal: Number(document.getElementById('pcNominal').value),
           keterangan: document.getElementById('pcKet').value.trim(),
           nota
@@ -267,6 +302,186 @@ window.MatadorPettyCash = (() => {
         deps.toast(err.message, 'danger');
         btn.disabled = false;
         btn.textContent = 'Simpan Transaksi';
+      }
+    });
+  }
+
+  function showEditPcModal(deps, katList, trx) {
+    deps.openModal(
+      `Ubah / Hapus Petty Cash (${trx.idTransaksi})`,
+      `
+      <form id="pcEditForm">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="epcTanggal">Tanggal</label>
+            <input type="date" id="epcTanggal" class="form-control" value="${esc(String(trx.tanggal || '').slice(0, 10))}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="epcJenis">Jenis</label>
+            <select id="epcJenis" class="form-control">
+              <option value="keluar" ${trx.jenis === 'keluar' ? 'selected' : ''}>Kas Keluar</option>
+              <option value="masuk" ${trx.jenis === 'masuk' ? 'selected' : ''}>Kas Masuk (Top Up)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="epcKategori">Kategori</label>
+          <select id="epcKategori" class="form-control" required>
+            ${buildKatOptions(katList, trx.kategori || 'Operasional')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="epcNominal">Nominal (Rp)</label>
+          <input type="number" id="epcNominal" class="form-control tabular" min="1" value="${esc(trx.nominal)}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="epcKet">Keterangan</label>
+          <input type="text" id="epcKet" class="form-control" value="${esc(trx.keterangan)}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="epcNota">Ganti Lampiran Nota (Opsional)</label>
+          <input type="file" id="epcNota" class="form-control" accept="image/*,.pdf">
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="btn btn-primary" id="btnUpdPc" style="flex:1;">Simpan Perubahan</button>
+          <button type="button" class="btn btn-danger" id="btnDelPc">🗑️ Delete</button>
+        </div>
+      </form>
+      `
+    );
+
+    document.getElementById('btnDelPc').addEventListener('click', async () => {
+      if (!confirm(`Hapus transaksi ${trx.idTransaksi}? Saldo berjalan akan dihitung ulang.`)) return;
+      const res = await deps.callPettyCash('deleteTransaksi', { idTransaksi: trx.idTransaksi }, { isWrite: true });
+      if (res.success) { deps.closeModal(); deps.toast(res.message, 'success'); fetchData(deps, false); }
+      else deps.toast(res.message, 'danger');
+    });
+
+    document.getElementById('pcEditForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnUpdPc');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      try {
+        const file = document.getElementById('epcNota').files[0];
+        const nota = file ? await compressNota(file) : null;
+        const res = await deps.callPettyCash('updateTransaksi', {
+          idTransaksi: trx.idTransaksi,
+          tanggal: document.getElementById('epcTanggal').value,
+          jenis: document.getElementById('epcJenis').value,
+          kategori: document.getElementById('epcKategori').value,
+          nominal: Number(document.getElementById('epcNominal').value),
+          keterangan: document.getElementById('epcKet').value.trim(),
+          nota
+        }, { isWrite: true });
+        if (!res.success) {
+          deps.toast(res.message, 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Simpan Perubahan';
+          return;
+        }
+        deps.closeModal();
+        deps.toast(res.message, 'success');
+        fetchData(deps, false);
+      } catch (err) {
+        deps.toast(err.message, 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Simpan Perubahan';
+      }
+    });
+  }
+
+  function showKategoriModal(deps, katList) {
+    deps.openModal(
+      'Kelola Kategori Petty Cash',
+      `
+      <div class="table-wrap" style="margin-bottom:14px; max-height:240px; overflow:auto;">
+        <table style="min-width:380px;">
+          <thead><tr><th>Kategori</th><th>Tipe</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${katList.map((k) => `
+              <tr>
+                <td><strong>${esc(k.nama)}</strong></td>
+                <td><span class="badge badge-neutral">${esc(k.tipe)}</span></td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" data-edit-kat="${esc(k.nama)}|${esc(k.tipe)}">Ubah</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-del-kat="${esc(k.nama)}">🗑️ Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+      <form id="katForm">
+        <input type="hidden" id="katOldNama" value="">
+        <div style="display:grid; grid-template-columns:2fr 1fr; gap:8px;">
+          <div class="form-group">
+            <label class="form-label" for="katNama">Nama Kategori</label>
+            <input type="text" id="katNama" class="form-control" required placeholder="Contoh: Listrik / Air">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="katTipe">Tipe</label>
+            <select id="katTipe" class="form-control">
+              <option value="keluar">Keluar</option>
+              <option value="masuk">Masuk</option>
+              <option value="semua">Semua</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="btn btn-primary" id="btnSaveKat" style="flex:1;">+ Tambah Kategori</button>
+          <button type="button" class="btn btn-secondary hidden" id="btnCancelEditKat">Batal</button>
+        </div>
+      </form>
+      `
+    );
+
+    document.querySelectorAll('[data-edit-kat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const [nama, tipe] = b.getAttribute('data-edit-kat').split('|');
+        document.getElementById('katOldNama').value = nama;
+        document.getElementById('katNama').value = nama;
+        document.getElementById('katTipe').value = tipe || 'keluar';
+        document.getElementById('btnSaveKat').textContent = 'Simpan Perubahan Kategori';
+        document.getElementById('btnCancelEditKat').classList.remove('hidden');
+      });
+    });
+
+    document.getElementById('btnCancelEditKat').addEventListener('click', () => {
+      document.getElementById('katOldNama').value = '';
+      document.getElementById('katNama').value = '';
+      document.getElementById('btnSaveKat').textContent = '+ Tambah Kategori';
+      document.getElementById('btnCancelEditKat').classList.add('hidden');
+    });
+
+    document.querySelectorAll('[data-del-kat]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const nama = b.getAttribute('data-del-kat');
+        if (!confirm(`Hapus kategori "${nama}"?`)) return;
+        const res = await deps.callPettyCash('deleteKategori', { nama }, { isWrite: true });
+        if (res.success) {
+          deps.closeModal();
+          deps.toast(res.message, 'success');
+          fetchData(deps, false);
+        } else {
+          deps.toast(res.message, 'danger');
+        }
+      });
+    });
+
+    document.getElementById('katForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await deps.callPettyCash('saveKategori', {
+        oldNama: document.getElementById('katOldNama').value.trim(),
+        nama: document.getElementById('katNama').value.trim(),
+        tipe: document.getElementById('katTipe').value
+      }, { isWrite: true });
+      if (res.success) {
+        deps.closeModal();
+        deps.toast(res.message, 'success');
+        fetchData(deps, false);
+      } else {
+        deps.toast(res.message, 'danger');
       }
     });
   }

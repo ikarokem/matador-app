@@ -620,7 +620,7 @@
         ${Auth.isSupervisor() ? `
         <div class="stat-card">
           <div class="stat-label">Saldo Petty Cash</div>
-          <div class="stat-value tabular" style="font-size:1.25rem; color:var(--blue-primary);">
+          <div class="stat-value stat-value-rp tabular" style="color:var(--blue-primary);">
             ${s.saldoPettyCash !== null && s.saldoPettyCash !== undefined ? 'Rp ' + Number(s.saldoPettyCash).toLocaleString('id-ID') : '-'}
           </div>
           <div class="stat-sub">Anggota tim: ${esc(s.totalAnggotaTim)}</div>

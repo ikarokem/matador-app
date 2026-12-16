@@ -112,18 +112,18 @@ window.MatadorPettyCash = (() => {
         </div>
       </div>
 
-      <div class="grid-stats" style="grid-template-columns:repeat(3, 1fr);">
+      <div class="grid-stats-3">
         <div class="stat-card">
           <div class="stat-label">Saldo Berjalan Saat Ini</div>
-          <div class="stat-value tabular" style="font-size:1.3rem; color:var(--blue-primary);">${rp(d.saldoSaatIni)}</div>
+          <div class="stat-value stat-value-rp tabular" style="color:var(--blue-primary);">${rp(d.saldoSaatIni)}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Total Masuk ${state.bulan ? `(${esc(state.bulan)})` : ''}</div>
-          <div class="stat-value tabular" style="font-size:1.25rem; color:var(--success);">${rp(d.totalMasuk)}</div>
+          <div class="stat-value stat-value-rp tabular" style="color:var(--success);">${rp(d.totalMasuk)}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Total Keluar ${state.bulan ? `(${esc(state.bulan)})` : ''}</div>
-          <div class="stat-value tabular" style="font-size:1.25rem; color:var(--danger);">${rp(d.totalKeluar)}</div>
+          <div class="stat-value stat-value-rp tabular" style="color:var(--danger);">${rp(d.totalKeluar)}</div>
         </div>
       </div>
 

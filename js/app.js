@@ -949,7 +949,7 @@
           <div class="form-group">
             <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88rem;">
               <input type="checkbox" id="fAutoGrant" checked>
-              <span>Otomatis beri akses dasar ke aplikasi Data Karyawan (untuk login portal)</span>
+              <span>Otomatis beri akses Data Karyawan (Ijin/Cuti, Absensi &amp; Jadwal Shift selalu diberikan otomatis)</span>
             </label>
           </div>
         ` : ''}
@@ -1075,7 +1075,7 @@
       <div class="form-group">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88rem;">
           <input type="checkbox" id="importAutoGrant" checked>
-          <span>Otomatis beri akses portal dasar (Data Karyawan) untuk karyawan baru</span>
+          <span>Otomatis beri akses Data Karyawan (Ijin/Cuti, Absensi &amp; Jadwal Shift selalu diberikan otomatis)</span>
         </label>
       </div>
       <div id="importPreviewArea"></div>
@@ -1204,8 +1204,9 @@
           <h1 style="font-size:1.35rem;">Manajemen Hak Akses</h1>
           <div style="font-size:0.85rem; color:var(--text-muted);">Pilih satu karyawan untuk mengatur banyak aplikasi sekaligus atau hapus akses</div>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="btnAddAccess">+ Atur Hak Akses</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnGrantDefaultAccessAll" title="Beri akses default Ijin/Cuti, Absensi & Jadwal Shift ke semua karyawan">✨ Akses Default Semua</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshAccess">↻</button>
         </div>
       </div>
@@ -1258,6 +1259,26 @@
     });
     document.getElementById('btnRefreshAccess').addEventListener('click', () => fetchAccessList(true));
     document.getElementById('btnAddAccess').addEventListener('click', () => showAccessModal(null));
+    document.getElementById('btnGrantDefaultAccessAll').addEventListener('click', async () => {
+      if (!confirm('Berikan hak akses default (Ijin/Cuti, Absensi, Jadwal Shift) kepada SEMUA karyawan tanpa terkecuali? Hak Supervisor/Leader yang sudah ada tetap dipertahankan.')) return;
+      const btn = document.getElementById('btnGrantDefaultAccessAll');
+      btn.disabled = true;
+      btn.textContent = 'Memproses...';
+      try {
+        const res = await callCore('grantDefaultAccessAll', {}, { isWrite: true });
+        if (!res.success) {
+          toast(res.message || 'Gagal memberi akses default.', 'danger');
+          return;
+        }
+        toast(res.message, 'success');
+        await fetchAccessList(false);
+      } catch (err) {
+        toast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ Akses Default Semua';
+      }
+    });
 
     renderHakAksesTable();
 

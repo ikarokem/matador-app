@@ -171,8 +171,16 @@
       )
       .join('');
 
-    const bottomNavHtml = navItems
+    const bottomNavItems = navItems
       .slice(0, 5)
+      .map((n) => {
+        if (Auth.isSupervisor() && n.hash === '#/karyawan' && window.MatadorConfig.isAppConfigured('petty-cash')) {
+          return { hash: '#/petty-cash', label: 'Petty Cash', icon: 'wallet', show: true };
+        }
+        return n;
+      });
+
+    const bottomNavHtml = bottomNavItems
       .map(
         (n) => `
         <button type="button" class="bottom-nav-item ${currentHash === n.hash ? 'active' : ''}" data-nav="${n.hash}">

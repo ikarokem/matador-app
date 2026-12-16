@@ -761,7 +761,10 @@
             ID <span class="tabular" style="font-weight:700;">${esc(user.id)}</span> · ${esc(user.jabatan)} (${esc(user.divisi)}) · <span class="badge badge-blue">${esc(roleLabel)}</span>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshPortal">↻ Segarkan</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${Auth.isSupervisor() ? `<button type="button" class="btn btn-secondary btn-sm" id="btnShareInstallLink">📲 Link Pasang HP</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshPortal">↻ Segarkan</button>
+        </div>
       </div>
 
       ${statsHtml}
@@ -801,6 +804,7 @@
       if (btn) btn.textContent = state.showPortalLogs ? '🙈 Sembunyikan Log' : '👁️ Tampilkan Log';
     });
     document.getElementById('btnAllLogs')?.addEventListener('click', () => navigate('#/log'));
+    document.getElementById('btnShareInstallLink')?.addEventListener('click', showShareInstallLinkModal);
     document.getElementById('btnRefreshPortal').addEventListener('click', () => refreshPortalBootstrap(true));
 
     // SWR background refresh jika cache basi
@@ -1856,7 +1860,10 @@
           <h1 style="font-size:1.35rem;">Pengaturan Matador Core</h1>
           <div style="font-size:0.85rem; color:var(--text-muted);">Konfigurasi global perusahaan, sesi, dan URL modul</div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnOpenEndpointConfigSup">⚙️ Atur URL Server GAS</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnShareInstallLinkSup">📲 Link Pasang HP</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOpenEndpointConfigSup">⚙️ Atur URL Server GAS</button>
+        </div>
       </div>
 
       <form id="settingsForm" class="card" style="max-width:640px;">
@@ -1896,6 +1903,7 @@
       </form>
     `);
 
+    document.getElementById('btnShareInstallLinkSup')?.addEventListener('click', showShareInstallLinkModal);
     document.getElementById('btnOpenEndpointConfigSup')?.addEventListener('click', showEndpointConfigModal);
 
     document.getElementById('settingsForm').addEventListener('submit', async (e) => {
@@ -2153,24 +2161,82 @@
     }
   }
 
-  async function triggerPwaInstall() {
-    if (state.installPrompt) {
-      state.installPrompt.prompt();
-      const { outcome } = await state.installPrompt.userChoice;
-      if (outcome === 'accepted') {
-        state.installPrompt = null;
-        renderApp();
-      }
-      return;
-    }
+  function getInstallLinkUrl() {
+    return `${window.location.origin}${window.location.pathname}?install=1`;
+  }
 
+  function showShareInstallLinkModal() {
+    const link = getInstallLinkUrl();
+    const waText = `Halo tim, silakan pasang aplikasi Matador di HP dengan membuka link ini melalui Google Chrome (Android) atau Safari (iPhone):\n${link}`;
+    openModal(
+      'Bagikan Link Pasang Matador di HP',
+      `
+      <div class="alert alert-info" style="margin-bottom:12px;">
+        Bagikan link di bawah ke grup WhatsApp karyawan. Saat link dibuka di HP, layar pemasangan aplikasi akan langsung terbuka otomatis.
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="shareInstallUrlInput">Link Khusus Instalasi</label>
+        <input type="text" id="shareInstallUrlInput" class="form-control" value="${esc(link)}" readonly>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="shareInstallWaMsg">Contoh Pesan untuk Grup WhatsApp</label>
+        <textarea id="shareInstallWaMsg" class="form-control" rows="3" readonly>${esc(waText)}</textarea>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="btnCopyShareWa" style="flex:1;">📋 Salin Pesan &amp; Link</button>
+        <button type="button" class="btn btn-secondary" id="btnCopyShareUrlOnly">🔗 Salin Link Saja</button>
+        <a class="btn btn-secondary" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">💬 Kirim WA</a>
+      </div>
+      `
+    );
+
+    document.getElementById('btnCopyShareWa').addEventListener('click', () => {
+      navigator.clipboard?.writeText(waText);
+      toast('Pesan dan link instalasi disalin!', 'success');
+    });
+    document.getElementById('btnCopyShareUrlOnly').addEventListener('click', () => {
+      navigator.clipboard?.writeText(link);
+      toast('Link instalasi disalin!', 'success');
+    });
+  }
+
+  function clearInstallQueryParam() {
+    if (window.location.search.includes('install=')) {
+      try {
+        window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash || ''}`);
+      } catch (e) {}
+    }
+  }
+
+  function openInstallGuideModal() {
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isInApp = /WhatsApp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
+    const link = getInstallLinkUrl();
+
     openModal(
       'Pasang Aplikasi Matador di HP',
       `
-      <div class="alert alert-info" style="margin-bottom:12px;">
-        Jika link dibuka dari dalam WhatsApp/Instagram, pilih <strong>Buka di Browser (Chrome / Safari)</strong> terlebih dahulu agar bisa dipasang ke layar utama.
+      <div id="installPromptReadyBox" class="card" style="background:rgba(37,99,235,0.08); border-color:rgba(37,99,235,0.28); margin-bottom:12px; display:${state.installPrompt ? 'block' : 'none'};">
+        <div style="font-weight:700; margin-bottom:6px;">Siap Dipasang di Perangkat Ini!</div>
+        <div style="font-size:0.86rem; color:var(--text-muted); margin-bottom:10px;">Tekan tombol di bawah untuk langsung menambahkan ikon Matador ke layar utama HP Anda.</div>
+        <button type="button" class="btn btn-primary" id="btnModalInstallNow" style="width:100%;">📲 Pasang Aplikasi Sekarang</button>
       </div>
+
+      ${isInApp ? `
+        <div class="alert alert-warning" style="margin-bottom:12px;">
+          <strong>Link dibuka dari dalam aplikasi (WhatsApp/IG).</strong> Tekan menu <strong>⋮</strong> atau ikon bagikan lalu pilih <strong>Buka di Chrome / Safari</strong> agar instalasi dapat berjalan.
+          <div style="margin-top:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyLinkInApp">📋 Salin Link untuk Chrome/Safari</button>
+          </div>
+        </div>
+      ` : `
+        <div class="alert alert-info" style="margin-bottom:12px;">
+          ${state.installPrompt
+            ? 'Atau pasang manual lewat menu browser jika dialog tidak muncul.'
+            : 'Ikuti 3 langkah singkat di bawah ini untuk menambahkan Matador ke layar utama HP Anda:'}
+        </div>
+      `}
+
       ${isIos ? `
         <div class="card" style="background:var(--bg-subtle); margin-bottom:10px;">
           <strong>Untuk iPhone / iPad (Safari):</strong>
@@ -2192,6 +2258,37 @@
       `}
       `
     );
+
+    document.getElementById('btnModalInstallNow')?.addEventListener('click', async () => {
+      if (!state.installPrompt) return;
+      state.installPrompt.prompt();
+      const { outcome } = await state.installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        state.installPrompt = null;
+        clearInstallQueryParam();
+        closeModal();
+        renderApp();
+      }
+    });
+
+    document.getElementById('btnCopyLinkInApp')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(link);
+      toast('Link disalin. Buka Google Chrome/Safari lalu tempelkan.', 'success');
+    });
+  }
+
+  async function triggerPwaInstall() {
+    if (state.installPrompt) {
+      state.installPrompt.prompt();
+      const { outcome } = await state.installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        state.installPrompt = null;
+        clearInstallQueryParam();
+        renderApp();
+      }
+      return;
+    }
+    openInstallGuideModal();
   }
 
   // Inisialisasi PWA, Offline Detector, Theme & Router
@@ -2217,8 +2314,10 @@
     state.installPrompt = e;
     const btnTop = document.getElementById('btnInstallTop');
     const btnLogin = document.getElementById('btnInstallLogin');
+    const promptBox = document.getElementById('installPromptReadyBox');
     if (btnTop) btnTop.style.display = 'inline-flex';
     if (btnLogin) btnLogin.style.display = 'inline-flex';
+    if (promptBox) promptBox.style.display = 'block';
   });
 
   if ('serviceWorker' in navigator) {
@@ -2237,4 +2336,13 @@
   }
 
   renderApp();
+
+  if (new URLSearchParams(window.location.search).get('install') === '1' || window.location.hash === '#/install') {
+    if (isStandaloneMode()) {
+      clearInstallQueryParam();
+      toast('Aplikasi Matador sudah terpasang di HP ini.', 'success');
+    } else {
+      setTimeout(() => openInstallGuideModal(), 150);
+    }
+  }
 })();

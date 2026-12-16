@@ -669,6 +669,7 @@
           ${isSup ? `
             <button type="button" class="btn btn-primary btn-sm" id="btnAddKaryawan">+ Tambah</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnImportKaryawan">⬆️ Impor Excel/CSV</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnResetAllPins" title="Setel seluruh PIN karyawan ke 6 digit terakhir NIK">🔑 PIN Default NIK</button>
           ` : ''}
           <button type="button" class="btn btn-secondary btn-sm" id="btnExportXlsx">⬇️ Excel (.xlsx)</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnPrintPdf">🖨️ PDF</button>
@@ -732,6 +733,25 @@
     document.getElementById('btnReloadKar').addEventListener('click', () => fetchKaryawanList(true));
     document.getElementById('btnAddKaryawan')?.addEventListener('click', () => showKaryawanFormModal(null));
     document.getElementById('btnImportKaryawan')?.addEventListener('click', showImportModal);
+    document.getElementById('btnResetAllPins')?.addEventListener('click', async () => {
+      if (!confirm('Setel ulang PIN SEMUA karyawan (termasuk Supervisor) menjadi 6 digit terakhir NIK masing-masing?')) return;
+      const btn = document.getElementById('btnResetAllPins');
+      btn.disabled = true;
+      btn.textContent = 'Memproses...';
+      try {
+        const res = await callCore('resetAllDefaultPins', {}, { isWrite: true });
+        if (!res.success) {
+          toast(res.message || 'Gagal mereset seluruh PIN.', 'danger');
+          return;
+        }
+        toast(res.message, 'success');
+      } catch (err) {
+        toast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔑 PIN Default NIK';
+      }
+    });
     document.getElementById('btnExportXlsx').addEventListener('click', async () => {
       const rows = getFilteredKaryawan();
       try {
@@ -1164,11 +1184,17 @@
     }
 
     const d = state.accessData || { hakAkses: [], karyawan: [], katalogAplikasi: [] };
+    const karyawanSumber = (d.karyawan && d.karyawan.length > 0) ? d.karyawan : (state.karyawanList || []);
     const karMap = {};
-    (d.karyawan || []).forEach((k) => { karMap[k.id] = k; });
-    const jabatanSet = [...new Set((d.karyawan || []).map((k) => k.jabatan).filter(Boolean))].sort();
+    karyawanSumber.forEach((k) => { karMap[k.id] = k; });
+    const jabatanSet = [...new Set(karyawanSumber.map((k) => String(k.jabatan || '').trim()).filter(Boolean))].sort();
+    const katalogList = (d.katalogAplikasi && d.katalogAplikasi.length > 0) ? d.katalogAplikasi : (Auth.getApps() || []);
+    const appLabelMap = {};
+    katalogList.forEach((app) => {
+      if (app && app.kode) appLabelMap[app.kode] = app.nama || app.kode;
+    });
     const appSet = [...new Set([
-      ...(d.katalogAplikasi || []).map((app) => app.kode),
+      ...katalogList.map((app) => app.kode),
       ...(d.hakAkses || []).map((a) => a.aplikasi)
     ].filter(Boolean))].sort();
 
@@ -1190,9 +1216,9 @@
           <option value="">Semua Jabatan</option>
           ${jabatanSet.map((j) => `<option value="${esc(j)}" ${state.accFilterJabatan === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}
         </select>
-        <select id="filterAccApp" class="form-control" style="max-width:190px;">
+        <select id="filterAccApp" class="form-control" style="max-width:210px;">
           <option value="">Semua Aplikasi</option>
-          ${appSet.map((app) => `<option value="${esc(app)}" ${state.accFilterApp === app ? 'selected' : ''}>${esc(app)}</option>`).join('')}
+          ${appSet.map((app) => `<option value="${esc(app)}" ${state.accFilterApp === app ? 'selected' : ''}>${esc(appLabelMap[app] ? `${appLabelMap[app]} (${app})` : app)}</option>`).join('')}
         </select>
         <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAccAll">${state.accShowAll ? '🙈 Sembunyikan Data' : '👁️ Tampilkan Semua'}</button>
       </div>
@@ -1234,6 +1260,14 @@
     document.getElementById('btnAddAccess').addEventListener('click', () => showAccessModal(null));
 
     renderHakAksesTable();
+
+    const perluMuatUlang = !Store.isFresh(cached)
+      || !state.accessData
+      || (d.karyawan || []).length === 0
+      || (d.katalogAplikasi || []).length === 0;
+    if (perluMuatUlang) {
+      fetchAccessList(false);
+    }
   }
 
   function renderHakAksesTable() {
@@ -1267,7 +1301,7 @@
 
     const rows = (d.hakAkses || []).filter((a) => {
       const k = karMap[a.id] || {};
-      if (state.accFilterJabatan && k.jabatan !== state.accFilterJabatan) return false;
+      if (state.accFilterJabatan && String(k.jabatan || '').trim() !== state.accFilterJabatan) return false;
       if (state.accFilterApp && a.aplikasi !== state.accFilterApp) return false;
       if (state.accSearch) {
         const hay = `${a.id} ${k.nama || ''} ${k.jabatan || ''} ${a.aplikasi} ${a.peran}`.toLowerCase();
@@ -1331,10 +1365,6 @@
         }
       });
     });
-
-    if (!Store.isFresh(cached) || !state.accessData) {
-      fetchAccessList(false);
-    }
   }
 
   async function fetchAccessList(showToast) {

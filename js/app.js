@@ -150,6 +150,10 @@
     }
   }
 
+  function isStandaloneMode() {
+    return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
   function renderShell(contentHtml) {
     const user = Auth.getUser() || {};
     const navItems = getNavItems();
@@ -213,7 +217,7 @@
               </div>
             </div>
             <div class="topbar-actions">
-              <button type="button" class="btn btn-ghost btn-icon" id="btnInstallTop" style="display:${state.installPrompt ? 'inline-flex' : 'none'};" title="Pasang Aplikasi">📲</button>
+              <button type="button" class="btn btn-ghost btn-icon" id="btnInstallTop" style="display:${!isStandaloneMode() ? 'inline-flex' : 'none'};" title="Pasang Aplikasi di HP">📲</button>
               <button type="button" class="btn btn-ghost btn-icon" id="btnToggleThemeTop" title="Ubah Tema">
                 ${state.theme === 'dark' ? '☀️' : '🌙'}
               </button>
@@ -285,10 +289,11 @@
             </button>
           </form>
 
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color); gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary btn-sm" id="btnOpenEndpointConfig">⚙️ Atur URL Server</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnInstallLogin" style="display:${state.installPrompt ? 'inline-flex' : 'none'};">📲 Pasang di HP</button>
-          </div>
+          ${!isStandaloneMode() ? `
+            <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color); display:flex; justify-content:center;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnInstallLogin" style="width:100%;">📲 Pasang di HP</button>
+            </div>
+          ` : ''}
         </div>
       </div>
     `;
@@ -303,8 +308,7 @@
       inp.type = inp.type === 'password' ? 'text' : 'password';
     });
 
-    document.getElementById('btnInstallLogin').addEventListener('click', triggerPwaInstall);
-    document.getElementById('btnOpenEndpointConfig').addEventListener('click', showEndpointConfigModal);
+    document.getElementById('btnInstallLogin')?.addEventListener('click', triggerPwaInstall);
 
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1852,6 +1856,7 @@
           <h1 style="font-size:1.35rem;">Pengaturan Matador Core</h1>
           <div style="font-size:0.85rem; color:var(--text-muted);">Konfigurasi global perusahaan, sesi, dan URL modul</div>
         </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnOpenEndpointConfigSup">⚙️ Atur URL Server GAS</button>
       </div>
 
       <form id="settingsForm" class="card" style="max-width:640px;">
@@ -1890,6 +1895,8 @@
         <button type="submit" class="btn btn-primary" id="btnSaveSet">Simpan Pengaturan</button>
       </form>
     `);
+
+    document.getElementById('btnOpenEndpointConfigSup')?.addEventListener('click', showEndpointConfigModal);
 
     document.getElementById('settingsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2147,13 +2154,44 @@
   }
 
   async function triggerPwaInstall() {
-    if (!state.installPrompt) return;
-    state.installPrompt.prompt();
-    const { outcome } = await state.installPrompt.userChoice;
-    if (outcome === 'accepted') {
-      state.installPrompt = null;
-      renderApp();
+    if (state.installPrompt) {
+      state.installPrompt.prompt();
+      const { outcome } = await state.installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        state.installPrompt = null;
+        renderApp();
+      }
+      return;
     }
+
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    openModal(
+      'Pasang Aplikasi Matador di HP',
+      `
+      <div class="alert alert-info" style="margin-bottom:12px;">
+        Jika link dibuka dari dalam WhatsApp/Instagram, pilih <strong>Buka di Browser (Chrome / Safari)</strong> terlebih dahulu agar bisa dipasang ke layar utama.
+      </div>
+      ${isIos ? `
+        <div class="card" style="background:var(--bg-subtle); margin-bottom:10px;">
+          <strong>Untuk iPhone / iPad (Safari):</strong>
+          <ol style="margin:8px 0 0 18px; padding:0; display:grid; gap:6px; font-size:0.9rem;">
+            <li>Tekan tombol <strong>Bagikan / Share</strong> (ikon kotak dengan panah ke atas di bagian bawah Safari).</li>
+            <li>Pilih <strong>Tambahkan ke Layar Utama</strong> (<em>Add to Home Screen</em>).</li>
+            <li>Tekan <strong>Tambah</strong> (<em>Add</em>) di kanan atas.</li>
+          </ol>
+        </div>
+      ` : `
+        <div class="card" style="background:var(--bg-subtle); margin-bottom:10px;">
+          <strong>Untuk Android (Google Chrome / Edge):</strong>
+          <ol style="margin:8px 0 0 18px; padding:0; display:grid; gap:6px; font-size:0.9rem;">
+            <li>Tekan tombol menu titik tiga <strong>⋮</strong> di pojok kanan atas browser.</li>
+            <li>Pilih <strong>Tambahkan ke layar utama</strong> atau <strong>Instal aplikasi</strong>.</li>
+            <li>Tekan <strong>Instal</strong> / <strong>Tambahkan</strong> untuk memunculkan ikon Matador di HP.</li>
+          </ol>
+        </div>
+      `}
+      `
+    );
   }
 
   // Inisialisasi PWA, Offline Detector, Theme & Router

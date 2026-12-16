@@ -391,6 +391,182 @@
   // ==========================================================================
   // HALAMAN PORTAL & DASHBOARD RINGKASAN
   // ==========================================================================
+  function svgPieChart(slices, options = {}) {
+    const size = 180;
+    const cx = 90;
+    const cy = 90;
+    const r = 74;
+    const total = slices.reduce((acc, x) => acc + (x.count || 0), 0);
+    if (total <= 0) {
+      return `<div style="text-align:center; padding:32px 10px; color:var(--text-muted); font-size:0.85rem;">Belum ada data</div>`;
+    }
+
+    const nonZero = slices.filter((x) => (x.count || 0) > 0);
+    let paths = '';
+    if (nonZero.length === 1) {
+      const it = nonZero[0];
+      paths = `
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${it.color}" stroke="#ffffff" stroke-width="1.5">
+          <title>${esc(it.label)}: ${esc(it.count)} (${esc(it.pct)}%)</title>
+        </circle>
+        ${options.labelMode === 'valueAndPct'
+          ? `<text x="${cx}" y="${cy - 4}" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800">${esc(it.count)};</text>
+             <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800">${esc(it.pct)}%</text>`
+          : `<text x="${cx}" y="${cy + 5}" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800">${esc(it.count)}</text>`
+        }
+      `;
+    } else {
+      let startAngle = -Math.PI / 2;
+      nonZero.forEach((it) => {
+        const frac = it.count / total;
+        const angle = frac * Math.PI * 2;
+        const endAngle = startAngle + angle;
+        const x1 = cx + r * Math.cos(startAngle);
+        const y1 = cy + r * Math.sin(startAngle);
+        const x2 = cx + r * Math.cos(endAngle);
+        const y2 = cy + r * Math.sin(endAngle);
+        const largeArc = angle > Math.PI ? 1 : 0;
+
+        const mid = startAngle + angle / 2;
+        const lx = cx + (r * 0.6) * Math.cos(mid);
+        const ly = cy + (r * 0.6) * Math.sin(mid);
+
+        let labelSvg = '';
+        if (frac >= 0.08) {
+          if (options.labelMode === 'valueAndPct') {
+            labelSvg = `
+              <text x="${lx.toFixed(1)}" y="${(ly - 5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" style="pointer-events:none;">${esc(it.count)};</text>
+              <text x="${lx.toFixed(1)}" y="${(ly + 11).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" style="pointer-events:none;">${esc(it.pct)}%</text>
+            `;
+          } else {
+            labelSvg = `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700" style="pointer-events:none;">${esc(it.count)}</text>`;
+          }
+        }
+
+        paths += `
+          <path d="M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${it.color}" stroke="#ffffff" stroke-width="1.5">
+            <title>${esc(it.label)}: ${esc(it.count)} (${esc(it.pct)}%)</title>
+          </path>
+          ${labelSvg}
+        `;
+        startAngle = endAngle;
+      });
+    }
+
+    return `<svg viewBox="0 0 ${size} ${size}" style="width:100%; max-width:175px; height:auto; display:block; margin:0 auto;">${paths}</svg>`;
+  }
+
+  function renderKomposisiPekerjaHtml(kp) {
+    if (!kp) return '';
+    const usiaColors = ['#9cd3a7', '#86c67c', '#18b018', '#158a4b'];
+    const usia = kp.usia || [];
+    const maxUsia = Math.max(1, ...usia.map((u) => u.count || 0));
+    const yStep = maxUsia <= 10 ? 2 : maxUsia <= 25 ? 5 : maxUsia <= 60 ? 10 : Math.ceil(maxUsia / 6 / 10) * 10;
+    const yMax = Math.max(yStep * 5, Math.ceil(maxUsia / yStep) * yStep);
+
+    const chartLeft = 36;
+    const chartRight = 304;
+    const chartTop = 22;
+    const chartBottom = 150;
+    const plotW = chartRight - chartLeft;
+    const plotH = chartBottom - chartTop;
+
+    let gridSvg = '';
+    for (let i = 0; i <= 5; i++) {
+      const y = chartBottom - (plotH * i) / 5;
+      gridSvg += `<line x1="${chartLeft}" y1="${y.toFixed(1)}" x2="${chartRight}" y2="${y.toFixed(1)}" stroke="var(--border-color)" stroke-width="1" />`;
+    }
+
+    const barSlot = plotW / Math.max(1, usia.length);
+    const barW = Math.min(34, barSlot * 0.56);
+    let barsSvg = '';
+    usia.forEach((u, idx) => {
+      const cnt = Number(u.count || 0);
+      const h = cnt > 0 ? Math.max(4, (cnt / yMax) * plotH) : 2;
+      const x = chartLeft + idx * barSlot + (barSlot - barW) / 2;
+      const y = chartBottom - h;
+      const cxLabel = x + barW / 2;
+      const col = usiaColors[idx % usiaColors.length];
+      barsSvg += `
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${col}">
+          <title>${esc(u.label)}: ${esc(cnt)} pekerja</title>
+        </rect>
+        <text x="${cxLabel.toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-weight="800">${esc(cnt)}</text>
+        <text x="${cxLabel.toFixed(1)}" y="${(chartBottom + 15).toFixed(1)}" text-anchor="middle" fill="var(--text-muted)" font-size="10.5" font-weight="600">${esc(u.label)}</text>
+      `;
+    });
+
+    const usiaSvg = `
+      <svg viewBox="0 0 315 174" style="width:100%; height:auto; display:block; color:var(--text-main);">
+        <text x="14" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10.5" font-weight="700" transform="rotate(-90 14 88)">Jumlah pekerja</text>
+        ${gridSvg}
+        ${barsSvg}
+      </svg>
+    `;
+
+    const jabPalette = ['#3b82f6', '#f97316', '#94a3b8', '#f59e0b', '#0ea5e9', '#16a34a', '#1e3a8a', '#7c2d12', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'];
+    const jabSlices = (kp.jabatan || []).map((j, idx) => ({
+      ...j,
+      color: jabPalette[idx % jabPalette.length]
+    }));
+
+    const genderColors = { 'Laki-laki': '#0284c7', 'Perempuan': '#e04fb2' };
+    const genderSlices = (kp.gender || []).map((g) => ({
+      ...g,
+      color: genderColors[g.label] || '#64748b'
+    }));
+
+    return `
+      <div style="margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+          <h2 style="font-size:1.05rem; margin:0;">Komposisi Pekerja Aktif (${esc(kp.totalAktif || 0)})</h2>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px;">
+          <div class="card" style="margin:0;">
+            <h3 style="font-size:0.98rem; text-align:center; margin-bottom:8px;">Jumlah Pekerja Kelompok Usia</h3>
+            ${usiaSvg}
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:6px; font-size:0.78rem;">
+              ${usia.map((u, idx) => `
+                <span style="display:inline-flex; align-items:center; gap:5px;">
+                  <span style="width:10px; height:10px; border-radius:2px; background:${usiaColors[idx % usiaColors.length]}; display:inline-block;"></span>
+                  <span>${esc(u.label)}: <strong>${esc(u.count)}</strong></span>
+                </span>
+              `).join('')}
+            </div>
+            ${kp.usiaBelumDiisi > 0 ? `<div style="text-align:center; font-size:0.74rem; color:var(--text-muted); margin-top:6px;">* ${esc(kp.usiaBelumDiisi)} karyawan belum mengisi Tanggal Lahir</div>` : ''}
+          </div>
+
+          <div class="card" style="margin:0;">
+            <h3 style="font-size:0.98rem; text-align:center; margin-bottom:8px;">Jabatan</h3>
+            ${svgPieChart(jabSlices, { labelMode: 'value' })}
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:5px 10px; margin-top:10px; font-size:0.78rem;">
+              ${jabSlices.length === 0 ? '<span style="color:var(--text-muted);">Belum ada data</span>' : jabSlices.map((j) => `
+                <div style="display:flex; align-items:center; gap:5px; overflow:hidden;">
+                  <span style="width:9px; height:9px; border-radius:2px; background:${j.color}; flex-shrink:0;"></span>
+                  <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${esc(j.label)}: ${esc(j.count)} (${esc(j.pct)}%)">${esc(j.label)}: <strong>${esc(j.count)}</strong> (${esc(j.pct)}%)</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="card" style="margin:0;">
+            <h3 style="font-size:0.98rem; text-align:center; margin-bottom:8px;">Komposisi Jenis Kelamin</h3>
+            ${svgPieChart(genderSlices, { labelMode: 'valueAndPct' })}
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin-top:10px; font-size:0.82rem;">
+              ${genderSlices.map((g) => `
+                <span style="display:inline-flex; align-items:center; gap:6px;">
+                  <span style="width:10px; height:10px; border-radius:2px; background:${g.color}; display:inline-block;"></span>
+                  <span>${esc(g.label)}: <strong>${esc(g.count)}</strong> (${esc(g.pct)}%)</span>
+                </span>
+              `).join('')}
+            </div>
+            ${kp.genderBelumDiisi > 0 ? `<div style="text-align:center; font-size:0.74rem; color:var(--text-muted); margin-top:6px;">* ${esc(kp.genderBelumDiisi)} karyawan belum mengisi Jenis Kelamin</div>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   async function renderPortal() {
     const user = Auth.getUser();
     const apps = Auth.getApps();
@@ -585,6 +761,7 @@
       </div>
 
       ${statsHtml}
+      ${Auth.isSupervisor() ? renderKomposisiPekerjaHtml(s.komposisiPekerja) : ''}
       ${trenChartHtml}
 
       <div style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -817,8 +994,11 @@
               <th>Nama</th>
               <th>Jabatan</th>
               <th>Divisi</th>
+              <th>Jenis Kelamin</th>
+              <th>Tgl Lahir</th>
               <th>ID Leader</th>
               <th>No. HP</th>
+              <th>No. Darurat</th>
               <th>Status</th>
               <th>Tgl Masuk</th>
               ${isSup ? '<th class="no-print">Aksi</th>' : ''}
@@ -831,8 +1011,11 @@
                 <td><strong>${esc(k.nama)}</strong></td>
                 <td>${esc(k.jabatan)}</td>
                 <td>${esc(k.divisi)}</td>
+                <td>${esc(k.jenisKelamin || '-')}</td>
+                <td class="tabular">${k.tanggalLahir ? formatTanggalId(k.tanggalLahir) : '-'}</td>
                 <td class="tabular">${k.idLeader ? `<span class="id-pill">${esc(k.idLeader)}</span>` : '-'}</td>
                 <td class="tabular">${esc(k.noHp || '-')}</td>
+                <td class="tabular">${esc(k.noDarurat || '-')}</td>
                 <td>
                   <span class="badge ${k.statusAktif === 'Aktif' ? 'badge-success' : 'badge-danger'}">
                     ${k.statusAktif === 'Aktif' ? '✓ Aktif' : '✕ Nonaktif'}
@@ -923,6 +1106,20 @@
           <label class="form-label" for="fDivisi">Divisi / Tim</label>
           <input type="text" id="fDivisi" class="form-control" value="${esc(k.divisi)}" required>
         </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="fGender">Jenis Kelamin</label>
+            <select id="fGender" class="form-control">
+              <option value="">-- Pilih --</option>
+              <option value="Laki-laki" ${k.jenisKelamin === 'Laki-laki' ? 'selected' : ''}>Laki-laki</option>
+              <option value="Perempuan" ${k.jenisKelamin === 'Perempuan' ? 'selected' : ''}>Perempuan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fTglLahir">Tanggal Lahir</label>
+            <input type="date" id="fTglLahir" class="form-control" value="${esc(k.tanggalLahir || '')}">
+          </div>
+        </div>
         <div class="form-group">
           <label class="form-label" for="fLeader">Leader Langsung (opsional)</label>
           <select id="fLeader" class="form-control">
@@ -930,9 +1127,15 @@
             ${leaderOptions}
           </select>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="fHp">No. HP</label>
-          <input type="tel" id="fHp" class="form-control tabular" value="${esc(k.noHp)}" placeholder="08xxxxxxxxxx">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="fHp">No. HP</label>
+            <input type="tel" id="fHp" class="form-control tabular" value="${esc(k.noHp)}" placeholder="08xxxxxxxxxx">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fNoDarurat">No. Darurat</label>
+            <input type="tel" id="fNoDarurat" class="form-control tabular" value="${esc(k.noDarurat || '')}" placeholder="08xxxxxxxxxx">
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="fTglMasuk">Tanggal Masuk</label>
@@ -969,6 +1172,9 @@
         divisi: document.getElementById('fDivisi').value.trim(),
         idLeader: document.getElementById('fLeader').value.trim(),
         noHp: document.getElementById('fHp').value.trim(),
+        noDarurat: document.getElementById('fNoDarurat').value.trim(),
+        jenisKelamin: document.getElementById('fGender').value,
+        tanggalLahir: document.getElementById('fTglLahir').value,
         tanggalMasuk: document.getElementById('fTglMasuk').value,
         statusAktif: document.getElementById('fStatus').value,
         autoGrantPortal: isEdit ? undefined : document.getElementById('fAutoGrant').checked
@@ -1746,15 +1952,23 @@
             <div><strong>ID Karyawan:</strong> <span class="id-pill">${esc(user.id)}</span></div>
             <div><strong>Nama:</strong> ${esc(user.nama)}</div>
             <div><strong>Jabatan / Divisi:</strong> ${esc(user.jabatan)} · ${esc(user.divisi)}</div>
+            <div><strong>Jenis Kelamin:</strong> ${esc(user.jenisKelamin || '-')}</div>
+            <div><strong>Tanggal Lahir:</strong> ${user.tanggalLahir ? formatTanggalId(user.tanggalLahir) : '-'}</div>
             <div><strong>Tanggal Masuk:</strong> ${formatTanggalId(user.tanggalMasuk)}</div>
           </div>
 
           <form id="profileHpForm" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border-color);">
-            <div class="form-group">
-              <label class="form-label" for="pNoHp">Nomor HP</label>
-              <input type="tel" id="pNoHp" class="form-control tabular" value="${esc(user.noHp || '')}" placeholder="08xxxxxxxxxx">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div class="form-group">
+                <label class="form-label" for="pNoHp">Nomor HP</label>
+                <input type="tel" id="pNoHp" class="form-control tabular" value="${esc(user.noHp || '')}" placeholder="08xxxxxxxxxx">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="pNoDarurat">Nomor Darurat</label>
+                <input type="tel" id="pNoDarurat" class="form-control tabular" value="${esc(user.noDarurat || '')}" placeholder="08xxxxxxxxxx">
+              </div>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm" id="btnSaveHp">Perbarui No. HP</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="btnSaveHp">Perbarui Kontak</button>
           </form>
         </div>
 
@@ -1789,16 +2003,18 @@
     document.getElementById('profileHpForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const noHp = document.getElementById('pNoHp').value.trim();
+      const noDarurat = document.getElementById('pNoDarurat').value.trim();
       const btn = document.getElementById('btnSaveHp');
       btn.disabled = true;
       try {
-        const res = await callKaryawan('updateMyProfile', { noHp }, { isWrite: true });
+        const res = await callKaryawan('updateMyProfile', { noHp, noDarurat }, { isWrite: true });
         if (!res.success) {
           toast(res.message, 'danger');
           return;
         }
         const curUser = Auth.getUser();
         curUser.noHp = noHp;
+        curUser.noDarurat = noDarurat;
         localStorage.setItem('matador:v1:user', JSON.stringify(curUser));
         toast(res.message, 'success');
       } catch (err) {

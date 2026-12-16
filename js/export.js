@@ -22,7 +22,7 @@ window.MatadorExport = (() => {
 
   async function exportKaryawanXlsx(rows, filename = 'Data_Karyawan_Matador.xlsx') {
     const XLSX = await loadXlsx();
-    const headers = ['ID', 'Nama', 'Jabatan', 'Divisi', 'ID Leader', 'No. HP', 'Status Aktif', 'Tanggal Masuk'];
+    const headers = ['ID', 'Nama', 'Jabatan', 'Divisi', 'Jenis Kelamin', 'Tanggal Lahir', 'ID Leader', 'No. HP', 'No. Darurat', 'Status Aktif', 'Tanggal Masuk'];
     const aoa = [headers];
     rows.forEach((r) => {
       aoa.push([
@@ -30,16 +30,19 @@ window.MatadorExport = (() => {
         String(r.nama || ''),
         String(r.jabatan || ''),
         String(r.divisi || ''),
+        String(r.jenisKelamin || ''),
+        String(r.tanggalLahir || ''),
         String(r.idLeader || ''),
         String(r.noHp || ''),
+        String(r.noDarurat || ''),
         String(r.statusAktif || ''),
         String(r.tanggalMasuk || '')
       ]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    // Paksa kolom ID (0), ID Leader (4), No. HP (5) bertipe teks '@'
-    const textCols = [0, 4, 5];
+    // Paksa kolom ID (0), ID Leader (6), No. HP (7), No. Darurat (8) bertipe teks '@'
+    const textCols = [0, 6, 7, 8];
     for (let r = 0; r < aoa.length; r++) {
       textCols.forEach((c) => {
         const addr = XLSX.utils.encode_cell({ r, c });
@@ -52,7 +55,8 @@ window.MatadorExport = (() => {
     }
     ws['!cols'] = [
       { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 16 },
-      { wch: 12 }, { wch: 16 }, { wch: 12 }, { wch: 14 }
+      { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 16 },
+      { wch: 16 }, { wch: 12 }, { wch: 14 }
     ];
 
     const wb = XLSX.utils.book_new();
@@ -83,8 +87,11 @@ window.MatadorExport = (() => {
         nama: 'Budi Santoso',
         jabatan: 'Barista',
         divisi: 'Operasional',
+        jenisKelamin: 'Laki-laki',
+        tanggalLahir: '1994-05-15',
         idLeader: '00000001',
         noHp: '081234567890',
+        noDarurat: '081987654321',
         statusAktif: 'Aktif',
         tanggalMasuk: '2026-12-01'
       }
@@ -93,8 +100,8 @@ window.MatadorExport = (() => {
       await exportKaryawanXlsx(sample, 'Template_Impor_Karyawan_Matador.xlsx');
     } catch (e) {
       exportCsv(
-        ['ID', 'Nama', 'Jabatan', 'Divisi', 'ID Leader', 'No. HP', 'Status Aktif', 'Tanggal Masuk'],
-        [['00000101', 'Budi Santoso', 'Barista', 'Operasional', '00000001', '081234567890', 'Aktif', '2026-12-01']],
+        ['ID', 'Nama', 'Jabatan', 'Divisi', 'Jenis Kelamin', 'Tanggal Lahir', 'ID Leader', 'No. HP', 'No. Darurat', 'Status Aktif', 'Tanggal Masuk'],
+        [['00000101', 'Budi Santoso', 'Barista', 'Operasional', 'Laki-laki', '1994-05-15', '00000001', '081234567890', '081987654321', 'Aktif', '2026-12-01']],
         'Template_Impor_Karyawan_Matador.csv'
       );
     }
@@ -156,8 +163,11 @@ window.MatadorExport = (() => {
       nama: pick(row, ['nama', 'nama lengkap']),
       jabatan: pick(row, ['jabatan']),
       divisi: pick(row, ['divisi', 'tim']),
+      jenisKelamin: pick(row, ['jenis kelamin', 'jenis_kelamin', 'gender', 'kelamin']),
+      tanggalLahir: pick(row, ['tanggal lahir', 'tgl lahir', 'tanggal_lahir', 'tgl_lahir']),
       idLeader: pick(row, ['id leader', 'id_leader', 'leader']),
       noHp: pick(row, ['no. hp', 'no hp', 'hp', 'telepon']),
+      noDarurat: pick(row, ['no. darurat', 'no darurat', 'no_darurat', 'kontak darurat', 'telepon darurat']),
       statusAktif: pick(row, ['status aktif', 'status']) || 'Aktif',
       tanggalMasuk: pick(row, ['tanggal masuk', 'tgl masuk', 'tanggal_masuk'])
     }));

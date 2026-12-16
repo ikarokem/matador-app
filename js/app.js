@@ -14,9 +14,15 @@
     leaders: [],
     karyawanRole: '',
     searchQuery: '',
-    filterDivisi: '',
+    filterJabatan: '',
     filterStatus: '',
+    karShowAll: false,
     accessData: null,
+    accSearch: '',
+    accFilterJabatan: '',
+    accFilterApp: '',
+    accShowAll: false,
+    showPortalLogs: false,
     logs: [],
     logFilterApp: '',
     settings: null,
@@ -423,13 +429,19 @@
           <div class="stat-value tabular" style="color:${(s.stokMenipis || 0) > 0 ? 'var(--danger)' : 'var(--success)'};">${esc(s.stokMenipis ?? 0)}</div>
           <div class="stat-sub">Proyek terlambat: ${esc(s.proyekTerlambat ?? 0)}</div>
         </div>
+        ${Auth.isSupervisor() ? `
         <div class="stat-card">
           <div class="stat-label">Saldo Petty Cash</div>
           <div class="stat-value tabular" style="font-size:1.25rem; color:var(--blue-primary);">
             ${s.saldoPettyCash !== null && s.saldoPettyCash !== undefined ? 'Rp ' + Number(s.saldoPettyCash).toLocaleString('id-ID') : '-'}
           </div>
           <div class="stat-sub">Anggota tim: ${esc(s.totalAnggotaTim)}</div>
-        </div>
+        </div>` : `
+        <div class="stat-card">
+          <div class="stat-label">Anggota Tim</div>
+          <div class="stat-value tabular">${esc(s.totalAnggotaTim ?? 0)}</div>
+          <div class="stat-sub">Unit kerja terdaftar</div>
+        </div>`}
       </div>
     ` : '';
 
@@ -526,31 +538,38 @@
           }).join('')}
         </div>`;
 
+    const recentLogsTableHtml = (s.logTerbaru && s.logTerbaru.length > 0) ? `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Waktu</th><th>ID Pelaku</th><th>Aplikasi</th><th>Aksi</th></tr>
+          </thead>
+          <tbody>
+            ${s.logTerbaru.map((l) => `
+              <tr>
+                <td class="tabular">${formatWaktuWib(l.waktu)}</td>
+                <td><span class="id-pill">${esc(l.idPelaku)}</span></td>
+                <td>${esc(l.aplikasi)}</td>
+                <td><span class="badge badge-blue">${esc(l.aksi)}</span></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '<p style="margin:0; color:var(--text-muted); font-size:0.88rem;">Belum ada log aktivitas tercatat.</p>';
+
     const recentLogsHtml = Auth.isSupervisor() ? `
       <div class="card" style="margin-top:18px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <h3 style="font-size:1rem;">Log Aktivitas Terbaru</h3>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnAllLogs">Lihat Semua</button>
-        </div>
-        ${(s.logTerbaru && s.logTerbaru.length > 0) ? `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Waktu</th><th>ID Pelaku</th><th>Aplikasi</th><th>Aksi</th></tr>
-              </thead>
-              <tbody>
-                ${s.logTerbaru.map((l) => `
-                  <tr>
-                    <td class="tabular">${formatWaktuWib(l.waktu)}</td>
-                    <td><span class="id-pill">${esc(l.idPelaku)}</span></td>
-                    <td>${esc(l.aplikasi)}</td>
-                    <td><span class="badge badge-blue">${esc(l.aksi)}</span></td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:${state.showPortalLogs ? '12px' : '0'};" id="portalLogsHeader">
+          <h3 style="font-size:1rem; margin:0;">Log Aktivitas Terbaru</h3>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTogglePortalLogs">${state.showPortalLogs ? '🙈 Sembunyikan Log' : '👁️ Tampilkan Log'}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAllLogs">Lihat Semua</button>
           </div>
-        ` : '<p style="margin:0; color:var(--text-muted); font-size:0.88rem;">Belum ada log aktivitas tercatat.</p>'}
+        </div>
+        <div id="portalLogsBody" style="display:${state.showPortalLogs ? 'block' : 'none'};">
+          ${recentLogsTableHtml}
+        </div>
       </div>
     ` : '';
 
@@ -591,6 +610,15 @@
       });
     });
 
+    document.getElementById('btnTogglePortalLogs')?.addEventListener('click', () => {
+      state.showPortalLogs = !state.showPortalLogs;
+      const body = document.getElementById('portalLogsBody');
+      const header = document.getElementById('portalLogsHeader');
+      const btn = document.getElementById('btnTogglePortalLogs');
+      if (body) body.style.display = state.showPortalLogs ? 'block' : 'none';
+      if (header) header.style.marginBottom = state.showPortalLogs ? '12px' : '0';
+      if (btn) btn.textContent = state.showPortalLogs ? '🙈 Sembunyikan Log' : '👁️ Tampilkan Log';
+    });
     document.getElementById('btnAllLogs')?.addEventListener('click', () => navigate('#/log'));
     document.getElementById('btnRefreshPortal').addEventListener('click', () => refreshPortalBootstrap(true));
 
@@ -627,7 +655,7 @@
 
     const role = state.karyawanRole || Auth.getAppRole('data-karyawan');
     const isSup = role === 'Supervisor';
-    const divisiSet = [...new Set(state.karyawanList.map((k) => k.divisi).filter(Boolean))].sort();
+    const jabatanSet = [...new Set(state.karyawanList.map((k) => k.jabatan).filter(Boolean))].sort();
 
     renderShell(`
       <div class="page-header">
@@ -649,16 +677,17 @@
       </div>
 
       <div class="toolbar">
-        <input type="search" id="searchKar" class="form-control search-box" placeholder="Cari ID 8 digit, nama, atau jabatan..." value="${esc(state.searchQuery)}">
-        <select id="filterDivisi" class="form-control" style="max-width:180px;">
-          <option value="">Semua Divisi</option>
-          ${divisiSet.map((d) => `<option value="${esc(d)}" ${state.filterDivisi === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+        <input type="search" id="searchKar" class="form-control search-box" placeholder="Cari ID 8 digit, nama, jabatan, atau divisi..." value="${esc(state.searchQuery)}">
+        <select id="filterJabatan" class="form-control" style="max-width:190px;">
+          <option value="">Semua Jabatan</option>
+          ${jabatanSet.map((j) => `<option value="${esc(j)}" ${state.filterJabatan === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}
         </select>
         <select id="filterStatus" class="form-control" style="max-width:150px;">
           <option value="">Semua Status</option>
           <option value="Aktif" ${state.filterStatus === 'Aktif' ? 'selected' : ''}>Aktif</option>
           <option value="Nonaktif" ${state.filterStatus === 'Nonaktif' ? 'selected' : ''}>Nonaktif</option>
         </select>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnToggleKarAll">${state.karShowAll ? '🙈 Sembunyikan Data' : '👁️ Tampilkan Semua'}</button>
       </div>
 
       <div id="karyawanTableArea"></div>
@@ -666,8 +695,9 @@
 
     renderKaryawanTable();
 
+    const searchEl = document.getElementById('searchKar');
     let searchTimer;
-    document.getElementById('searchKar').addEventListener('input', (e) => {
+    searchEl.addEventListener('input', (e) => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         state.searchQuery = e.target.value.trim().toLowerCase();
@@ -675,13 +705,27 @@
       }, 250);
     });
 
-    document.getElementById('filterDivisi').addEventListener('change', (e) => {
-      state.filterDivisi = e.target.value;
+    document.getElementById('filterJabatan').addEventListener('change', (e) => {
+      state.filterJabatan = e.target.value;
       renderKaryawanTable();
     });
 
     document.getElementById('filterStatus').addEventListener('change', (e) => {
       state.filterStatus = e.target.value;
+      renderKaryawanTable();
+    });
+
+    document.getElementById('btnToggleKarAll').addEventListener('click', () => {
+      state.karShowAll = !state.karShowAll;
+      if (!state.karShowAll) {
+        state.searchQuery = '';
+        state.filterJabatan = '';
+        state.filterStatus = '';
+        searchEl.value = '';
+        document.getElementById('filterJabatan').value = '';
+        document.getElementById('filterStatus').value = '';
+      }
+      document.getElementById('btnToggleKarAll').textContent = state.karShowAll ? '🙈 Sembunyikan Data' : '👁️ Tampilkan Semua';
       renderKaryawanTable();
     });
 
@@ -706,7 +750,7 @@
 
   function getFilteredKaryawan() {
     return state.karyawanList.filter((k) => {
-      if (state.filterDivisi && k.divisi !== state.filterDivisi) return false;
+      if (state.filterJabatan && k.jabatan !== state.filterJabatan) return false;
       if (state.filterStatus && k.statusAktif !== state.filterStatus) return false;
       if (state.searchQuery) {
         const hay = `${k.id} ${k.nama} ${k.jabatan} ${k.divisi}`.toLowerCase();
@@ -719,6 +763,23 @@
   function renderKaryawanTable() {
     const area = document.getElementById('karyawanTableArea');
     if (!area) return;
+    const hasFilter = Boolean(state.karShowAll || state.searchQuery || state.filterJabatan || state.filterStatus);
+    if (!hasFilter) {
+      area.innerHTML = `
+        <div class="card" style="text-align:center; padding:28px 18px;">
+          <p style="margin:0 0 12px; color:var(--text-muted);">Data karyawan disembunyikan secara default. Gunakan pencarian, pilih filter <strong>Jabatan</strong> / <strong>Status</strong>, atau klik tombol di bawah untuk menampilkan seluruh data.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btnKarShowInline">👁️ Tampilkan Semua Data (${esc(state.karyawanList.length)})</button>
+        </div>
+      `;
+      document.getElementById('btnKarShowInline')?.addEventListener('click', () => {
+        state.karShowAll = true;
+        const tgl = document.getElementById('btnToggleKarAll');
+        if (tgl) tgl.textContent = '🙈 Sembunyikan Data';
+        renderKaryawanTable();
+      });
+      return;
+    }
+
     const rows = getFilteredKaryawan();
     const isSup = (state.karyawanRole || Auth.getAppRole('data-karyawan')) === 'Supervisor';
 
@@ -1103,8 +1164,13 @@
     }
 
     const d = state.accessData || { hakAkses: [], karyawan: [], katalogAplikasi: [] };
-    const nameMap = {};
-    (d.karyawan || []).forEach((k) => { nameMap[k.id] = k.nama; });
+    const karMap = {};
+    (d.karyawan || []).forEach((k) => { karMap[k.id] = k; });
+    const jabatanSet = [...new Set((d.karyawan || []).map((k) => k.jabatan).filter(Boolean))].sort();
+    const appSet = [...new Set([
+      ...(d.katalogAplikasi || []).map((app) => app.kode),
+      ...(d.hakAkses || []).map((a) => a.aplikasi)
+    ].filter(Boolean))].sort();
 
     renderShell(`
       <div class="page-header">
@@ -1118,18 +1184,117 @@
         </div>
       </div>
 
+      <div class="toolbar">
+        <input type="search" id="searchAcc" class="form-control search-box" placeholder="Cari ID, nama karyawan, jabatan, atau aplikasi..." value="${esc(state.accSearch)}">
+        <select id="filterAccJabatan" class="form-control" style="max-width:190px;">
+          <option value="">Semua Jabatan</option>
+          ${jabatanSet.map((j) => `<option value="${esc(j)}" ${state.accFilterJabatan === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}
+        </select>
+        <select id="filterAccApp" class="form-control" style="max-width:190px;">
+          <option value="">Semua Aplikasi</option>
+          ${appSet.map((app) => `<option value="${esc(app)}" ${state.accFilterApp === app ? 'selected' : ''}>${esc(app)}</option>`).join('')}
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAccAll">${state.accShowAll ? '🙈 Sembunyikan Data' : '👁️ Tampilkan Semua'}</button>
+      </div>
+
+      <div id="hakAksesTableArea"></div>
+    `);
+
+    const searchEl = document.getElementById('searchAcc');
+    let debounceTimer = null;
+    searchEl.addEventListener('input', (e) => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        state.accSearch = e.target.value.trim().toLowerCase();
+        renderHakAksesTable();
+      }, 250);
+    });
+    document.getElementById('filterAccJabatan').addEventListener('change', (e) => {
+      state.accFilterJabatan = e.target.value;
+      renderHakAksesTable();
+    });
+    document.getElementById('filterAccApp').addEventListener('change', (e) => {
+      state.accFilterApp = e.target.value;
+      renderHakAksesTable();
+    });
+    document.getElementById('btnToggleAccAll').addEventListener('click', () => {
+      state.accShowAll = !state.accShowAll;
+      if (!state.accShowAll) {
+        state.accSearch = '';
+        state.accFilterJabatan = '';
+        state.accFilterApp = '';
+        searchEl.value = '';
+        document.getElementById('filterAccJabatan').value = '';
+        document.getElementById('filterAccApp').value = '';
+      }
+      document.getElementById('btnToggleAccAll').textContent = state.accShowAll ? '🙈 Sembunyikan Data' : '👁️ Tampilkan Semua';
+      renderHakAksesTable();
+    });
+    document.getElementById('btnRefreshAccess').addEventListener('click', () => fetchAccessList(true));
+    document.getElementById('btnAddAccess').addEventListener('click', () => showAccessModal(null));
+
+    renderHakAksesTable();
+  }
+
+  function renderHakAksesTable() {
+    const area = document.getElementById('hakAksesTableArea');
+    if (!area) return;
+    const d = state.accessData || { hakAkses: [], karyawan: [] };
+    if (!state.accessData) {
+      area.innerHTML = `<div class="card"><p style="margin:0; color:var(--text-muted);">Memuat data hak akses...</p></div>`;
+      return;
+    }
+
+    const karMap = {};
+    (d.karyawan || []).forEach((k) => { karMap[k.id] = k; });
+
+    const hasFilter = Boolean(state.accShowAll || state.accSearch || state.accFilterJabatan || state.accFilterApp);
+    if (!hasFilter) {
+      area.innerHTML = `
+        <div class="card" style="text-align:center; padding:28px 18px;">
+          <p style="margin:0 0 12px; color:var(--text-muted);">Data hak akses disembunyikan secara default. Gunakan pencarian, pilih filter <strong>Jabatan</strong> / <strong>Aplikasi</strong>, atau klik tombol di bawah untuk menampilkan seluruh data.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAccShowInline">👁️ Tampilkan Semua Data (${esc((d.hakAkses || []).length)})</button>
+        </div>
+      `;
+      document.getElementById('btnAccShowInline')?.addEventListener('click', () => {
+        state.accShowAll = true;
+        const tgl = document.getElementById('btnToggleAccAll');
+        if (tgl) tgl.textContent = '🙈 Sembunyikan Data';
+        renderHakAksesTable();
+      });
+      return;
+    }
+
+    const rows = (d.hakAkses || []).filter((a) => {
+      const k = karMap[a.id] || {};
+      if (state.accFilterJabatan && k.jabatan !== state.accFilterJabatan) return false;
+      if (state.accFilterApp && a.aplikasi !== state.accFilterApp) return false;
+      if (state.accSearch) {
+        const hay = `${a.id} ${k.nama || ''} ${k.jabatan || ''} ${a.aplikasi} ${a.peran}`.toLowerCase();
+        if (!hay.includes(state.accSearch)) return false;
+      }
+      return true;
+    });
+
+    if (rows.length === 0) {
+      area.innerHTML = `<div class="card"><p style="margin:0; color:var(--text-muted);">Belum ada data hak akses yang sesuai filter.</p></div>`;
+      return;
+    }
+
+    area.innerHTML = `
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>ID</th><th>Nama Karyawan</th><th>Aplikasi</th><th>Peran</th><th>Diubah Oleh</th><th>Tanggal</th><th>Aksi</th></tr>
+            <tr><th>ID</th><th>Nama Karyawan</th><th>Jabatan</th><th>Aplikasi</th><th>Peran</th><th>Diubah Oleh</th><th>Tanggal</th><th>Aksi</th></tr>
           </thead>
           <tbody>
-            ${(d.hakAkses || []).length === 0
-              ? '<tr><td colspan="7" style="color:var(--text-muted);">Memuat data hak akses...</td></tr>'
-              : d.hakAkses.map((a) => `
+            ${rows.map((a) => {
+              const k = karMap[a.id] || {};
+              return `
                 <tr>
                   <td><span class="id-pill">${esc(a.id)}</span></td>
-                  <td><strong>${esc(nameMap[a.id] || '-')}</strong></td>
+                  <td><strong>${esc(k.nama || '-')}</strong></td>
+                  <td>${esc(k.jabatan || '-')}</td>
                   <td>${esc(a.aplikasi)}</td>
                   <td><span class="badge ${a.peran === 'Supervisor' ? 'badge-blue' : a.peran === 'Leader' ? 'badge-warning' : 'badge-neutral'}">${esc(a.peran)}</span></td>
                   <td class="tabular">${esc(a.diubahOleh || '-')}</td>
@@ -1139,23 +1304,23 @@
                     <button type="button" class="btn btn-danger btn-sm" data-del-acc="${esc(a.id)}|${esc(a.aplikasi)}" title="Cabut akses">🗑️ Delete</button>
                   </td>
                 </tr>
-              `).join('')}
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
-    `);
+    `;
 
-    document.getElementById('btnRefreshAccess').addEventListener('click', () => fetchAccessList(true));
-    document.getElementById('btnAddAccess').addEventListener('click', () => showAccessModal(null));
-    document.querySelectorAll('[data-edit-acc]').forEach((b) => {
+    area.querySelectorAll('[data-edit-acc]').forEach((b) => {
       b.addEventListener('click', () => {
         showAccessModal(b.getAttribute('data-edit-acc'));
       });
     });
-    document.querySelectorAll('[data-del-acc]').forEach((b) => {
+    area.querySelectorAll('[data-del-acc]').forEach((b) => {
       b.addEventListener('click', async () => {
         const [id, aplikasi] = b.getAttribute('data-del-acc').split('|');
-        if (!confirm(`Cabut hak akses "${aplikasi}" dari ${nameMap[id] || id}?`)) return;
+        const nama = (karMap[id] && karMap[id].nama) || id;
+        if (!confirm(`Cabut hak akses "${aplikasi}" dari ${nama}?`)) return;
         try {
           const res = await callCore('saveAccess', { id, aplikasi, peran: 'CABUT' }, { isWrite: true });
           if (!res.success) return toast(res.message, 'danger');

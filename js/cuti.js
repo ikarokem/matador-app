@@ -357,6 +357,14 @@ window.MatadorCuti = (() => {
     `;
   }
 
+  function rekapCountCell(id, jenis, count, isSup, isBold = false) {
+    const val = Number(count || 0);
+    if (!isSup || val <= 0) {
+      return isBold ? `<strong>${esc(val)}</strong>` : esc(val);
+    }
+    return `<button type="button" data-rekap-detail-id="${esc(id)}" data-rekap-jenis="${esc(jenis)}" title="Klik untuk melihat riwayat tanggal &amp; alasan (${esc(jenis === 'ALL' ? 'Semua' : jenis)})" style="background:rgba(37,99,235,0.1); color:var(--blue-primary); border:1px solid rgba(37,99,235,0.28); border-radius:6px; padding:2px 8px; font-weight:${isBold ? '800' : '700'}; cursor:pointer; font-variant-numeric:tabular-nums;">${esc(val)}</button>`;
+  }
+
   function renderRekapTab(b) {
     const items = (state.rekapData && state.rekapData.items) ? state.rekapData.items : [];
     const isSup = b.role === 'Supervisor';
@@ -369,6 +377,7 @@ window.MatadorCuti = (() => {
         <button type="button" class="btn btn-secondary btn-sm" id="btnExportRekapXlsx">⬇️ Excel (.xlsx)</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPrintRekap">🖨️ PDF</button>
       </div>
+      ${isSup ? '<div class="no-print" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:10px;">💡 Tips Supervisor: Klik angka pada kolom <strong>Cuti, Sakit, Ijin, Khusus,</strong> atau <strong>Total Hr</strong> untuk melihat detail riwayat tanggal &amp; alasan.</div>' : ''}
 
       <div class="table-wrap">
         <table>
@@ -390,11 +399,11 @@ window.MatadorCuti = (() => {
                   <td class="tabular">${esc(r.jatah)}</td>
                   <td class="tabular">${esc(r.terpakai)}</td>
                   <td class="tabular"><strong style="color:${r.sisa <= 0 ? 'var(--danger)' : 'var(--success)'};">${esc(r.sisa)}</strong></td>
-                  <td class="tabular">${esc(r.hariCuti)}</td>
-                  <td class="tabular">${esc(r.hariSakit)}</td>
-                  <td class="tabular">${esc(r.hariIjin)}</td>
-                  <td class="tabular">${esc(r.hariKhusus)}</td>
-                  <td class="tabular"><strong>${esc(r.totalHari)}</strong></td>
+                  <td class="tabular">${rekapCountCell(r.id, 'Cuti', r.hariCuti, isSup)}</td>
+                  <td class="tabular">${rekapCountCell(r.id, 'Sakit', r.hariSakit, isSup)}</td>
+                  <td class="tabular">${rekapCountCell(r.id, 'Ijin', r.hariIjin, isSup)}</td>
+                  <td class="tabular">${rekapCountCell(r.id, 'Khusus', r.hariKhusus, isSup)}</td>
+                  <td class="tabular">${rekapCountCell(r.id, 'ALL', r.totalHari, isSup, true)}</td>
                   ${isSup ? `<td class="no-print"><button type="button" class="btn btn-secondary btn-sm" data-adj-id="${esc(r.id)}" data-adj-nama="${esc(r.nama)}" data-adj-jatah="${esc(r.jatah)}">Atur Jatah</button></td>` : ''}
                 </tr>
               `).join('')}
@@ -476,6 +485,17 @@ window.MatadorCuti = (() => {
           jatah: btn.getAttribute('data-adj-jatah'),
           tahun: b.tahun
         });
+      });
+    });
+
+    document.querySelectorAll('[data-rekap-detail-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (b.role !== 'Supervisor') return;
+        const targetId = btn.getAttribute('data-rekap-detail-id');
+        const jenis = btn.getAttribute('data-rekap-jenis');
+        const items = (state.rekapData && state.rekapData.items) || [];
+        const item = items.find((x) => x.id === targetId);
+        if (item) showRekapDetailModal(deps, item, jenis, b);
       });
     });
   }
@@ -704,6 +724,83 @@ window.MatadorCuti = (() => {
     } catch (err) {
       deps.toast(err.message, 'danger');
     }
+  }
+
+  function showRekapDetailModal(deps, r, jenis, b) {
+    const { openModal, formatTanggalId } = deps;
+    const tahunFilter = String((state.rekapData && state.rekapData.tahun) || r.tahun || b.tahun || '');
+    const bulanFilter = String((state.rekapData && state.rekapData.bulan) || state.rekapBulan || '');
+
+    let sumber = [];
+    if (Array.isArray(r.riwayat)) {
+      sumber = r.riwayat;
+    } else {
+      sumber = (b.pengajuan || []).filter((p) => {
+        if (p.idKaryawan !== r.id || p.status !== 'Approved') return false;
+        if (bulanFilter) {
+          return String(p.tanggalMulai || '').slice(0, 7) === bulanFilter ||
+            String(p.tanggalSelesai || '').slice(0, 7) === bulanFilter;
+        }
+        return String(p.tanggalMulai || '').slice(0, 4) === tahunFilter;
+      });
+    }
+
+    const daftar = sumber
+      .filter((p) => jenis === 'ALL' || p.jenis === jenis)
+      .slice()
+      .sort((a, c) => String(c.tanggalMulai || '').localeCompare(String(a.tanggalMulai || '')));
+
+    const totalHariFilter = daftar.reduce((acc, p) => acc + Number(p.jumlahHari || 0), 0);
+    const labelJenis = jenis === 'ALL' ? 'Semua Jenis' : jenis;
+    const periodeText = bulanFilter ? `Bulan ${bulanFilter}` : `Tahun ${tahunFilter}`;
+
+    openModal(
+      `Riwayat ${labelJenis} — ${r.nama}`,
+      `
+      <div class="card" style="background:var(--bg-subtle); margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.88rem;">
+          <div>
+            <span class="id-pill">${esc(r.id)}</span> · <strong>${esc(r.nama)}</strong> (${esc(r.divisi || '-')})
+          </div>
+          <div>
+            Periode: <strong>${esc(periodeText)}</strong> · Total: <strong>${esc(totalHariFilter)} hari</strong> (${esc(daftar.length)} pengajuan)
+          </div>
+        </div>
+      </div>
+
+      ${daftar.length === 0 ? '<p style="margin:0; color:var(--text-muted);">Belum ada detail pengajuan yang disetujui untuk kategori ini.</p>' : `
+        <div class="table-wrap" style="max-height:420px; overflow:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                ${jenis === 'ALL' ? '<th>Jenis</th>' : ''}
+                <th>Durasi</th>
+                <th>Alasan Diambil</th>
+                <th>Catatan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${daftar.map((p) => {
+                const tglText = p.tanggalMulai === p.tanggalSelesai
+                  ? formatTanggalId(p.tanggalMulai)
+                  : `${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}`;
+                return `
+                  <tr>
+                    <td class="tabular" style="white-space:nowrap;">${tglText}</td>
+                    ${jenis === 'ALL' ? `<td>${jenisBadge(p.jenis)}</td>` : ''}
+                    <td class="tabular"><strong>${esc(p.jumlahHari)} hr</strong></td>
+                    <td>${esc(p.alasan || '-')}</td>
+                    <td style="font-size:0.84rem; color:var(--text-muted);">${esc(p.catatan || '-')}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+      `
+    );
   }
 
   function showAdjustSaldoModal(deps, item) {

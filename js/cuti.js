@@ -164,8 +164,10 @@ window.MatadorCuti = (() => {
   }
 
   function renderPengajuanTab(b, role, formatTanggalId) {
+    const isSup = role === 'Supervisor';
     const s = b.saldoSaya || { jatah: 12, terpakai: 0, sisa: 12 };
     const filtered = (b.pengajuan || []).filter((p) => {
+      if (!isSup) return true;
       if (state.filterStatus && p.status !== state.filterStatus) return false;
       if (state.filterJenis && p.jenis !== state.filterJenis) return false;
       if (state.search) {
@@ -176,9 +178,8 @@ window.MatadorCuti = (() => {
     });
 
     const listHtml = filtered.length === 0
-      ? `<div class="card"><p style="margin:0; color:var(--text-muted);">Belum ada pengajuan yang sesuai filter.</p></div>`
+      ? `<div class="card"><p style="margin:0; color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</p></div>`
       : filtered.map((p) => {
-        const isSup = role === 'Supervisor';
         const user = window.MatadorAuth.getUser() || {};
         const canCancelPending = p.status === 'Menunggu' && (isSup || p.idKaryawan === user.id || p.diajukanOleh === user.id);
         const canCancelApproved = p.status === 'Approved' && isSup;
@@ -248,23 +249,29 @@ window.MatadorCuti = (() => {
         </div>
       </div>
 
-      <div class="toolbar no-print">
-        <input type="search" id="cutiSearch" class="form-control search-box" placeholder="Cari nama, ID, divisi, atau alasan..." value="${esc(state.search)}">
-        <select id="cutiFilterStatus" class="form-control" style="max-width:160px;">
-          <option value="">Semua Status</option>
-          <option value="Menunggu" ${state.filterStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
-          <option value="Approved" ${state.filterStatus === 'Approved' ? 'selected' : ''}>Approved</option>
-          <option value="Ditolak" ${state.filterStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
-          <option value="Dibatalkan" ${state.filterStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
-        </select>
-        <select id="cutiFilterJenis" class="form-control" style="max-width:150px;">
-          <option value="">Semua Jenis</option>
-          <option value="Cuti" ${state.filterJenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
-          <option value="Sakit" ${state.filterJenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
-          <option value="Ijin" ${state.filterJenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
-          <option value="Khusus" ${state.filterJenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
-        </select>
-      </div>
+      ${isSup ? `
+        <div class="toolbar no-print">
+          <input type="search" id="cutiSearch" class="form-control search-box" placeholder="Cari nama, ID, divisi, atau alasan..." value="${esc(state.search)}">
+          <select id="cutiFilterStatus" class="form-control" style="max-width:160px;">
+            <option value="">Semua Status</option>
+            <option value="Menunggu" ${state.filterStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
+            <option value="Approved" ${state.filterStatus === 'Approved' ? 'selected' : ''}>Approved</option>
+            <option value="Ditolak" ${state.filterStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
+            <option value="Dibatalkan" ${state.filterStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
+          </select>
+          <select id="cutiFilterJenis" class="form-control" style="max-width:150px;">
+            <option value="">Semua Jenis</option>
+            <option value="Cuti" ${state.filterJenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
+            <option value="Sakit" ${state.filterJenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+            <option value="Ijin" ${state.filterJenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+            <option value="Khusus" ${state.filterJenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
+          </select>
+        </div>
+      ` : `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h2 style="font-size:1.05rem; margin:0;">Riwayat Ijin / Cuti (${filtered.length})</h2>
+        </div>
+      `}
 
       ${listHtml}
     `;

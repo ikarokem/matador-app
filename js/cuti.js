@@ -18,7 +18,7 @@ window.MatadorCuti = (() => {
   const state = {
     tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap'
     bootstrap: null,
-    filterStatus: '',
+    filterStatus: 'Menunggu',
     filterJenis: '',
     search: '',
     calMonth: new Date().toISOString().slice(0, 7),
@@ -198,7 +198,6 @@ window.MatadorCuti = (() => {
                   ${esc(p.divisi)} · <span class="tabular" style="font-weight:600; color:var(--text-main);">${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}</span> (${esc(p.jumlahHari)} hari)
                 </div>
               </div>
-              <div style="font-size:0.76rem; color:var(--text-muted);" class="tabular">${esc(p.idPengajuan)}</div>
             </div>
 
             <p style="margin:10px 0 8px; font-size:0.9rem;">${esc(p.alasan)}</p>
@@ -649,7 +648,6 @@ window.MatadorCuti = (() => {
       `Persetujuan — ${p.namaKaryawan}`,
       `
       <div style="font-size:0.88rem; margin-bottom:12px;">
-        <div><strong>ID Pengajuan:</strong> <span class="tabular">${esc(p.idPengajuan)}</span></div>
         <div><strong>Tanggal:</strong> ${esc(p.tanggalMulai)} s.d. ${esc(p.tanggalSelesai)} (${esc(p.jumlahHari)} hari)</div>
         <div><strong>Alasan:</strong> ${esc(p.alasan)}</div>
       </div>
@@ -712,7 +710,7 @@ window.MatadorCuti = (() => {
   }
 
   async function handleCancel(deps, idPengajuan) {
-    if (!confirm(`Yakin ingin membatalkan pengajuan ${idPengajuan}?`)) return;
+    if (!confirm('Yakin ingin membatalkan pengajuan ini?')) return;
     try {
       const res = await deps.callCuti('cancelPengajuan', { idPengajuan }, { isWrite: true });
       if (!res.success) {

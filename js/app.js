@@ -171,7 +171,9 @@
       )
       .join('');
 
-    const bottomNavItems = navItems
+    const profilItem = navItems.find((n) => n.hash === '#/profil');
+    const baseBottom = navItems
+      .filter((n) => n.hash !== '#/profil')
       .slice(0, 5)
       .map((n) => {
         if (Auth.isSupervisor() && n.hash === '#/karyawan' && window.MatadorConfig.isAppConfigured('petty-cash')) {
@@ -179,6 +181,7 @@
         }
         return n;
       });
+    const bottomNavItems = profilItem ? [...baseBottom, profilItem] : baseBottom;
 
     const bottomNavHtml = bottomNavItems
       .map(
@@ -229,6 +232,7 @@
               <button type="button" class="btn btn-ghost btn-icon" id="btnToggleThemeTop" title="Ubah Tema">
                 ${state.theme === 'dark' ? '☀️' : '🌙'}
               </button>
+              ${Auth.isSupervisor() ? `<button type="button" class="btn btn-ghost btn-icon" id="btnSettingsTop" title="Pengaturan">${iconSvg('settings')}</button>` : ''}
             </div>
           </header>
 
@@ -249,6 +253,7 @@
     };
     document.getElementById('btnToggleThemeSide')?.addEventListener('click', toggleTheme);
     document.getElementById('btnToggleThemeTop')?.addEventListener('click', toggleTheme);
+    document.getElementById('btnSettingsTop')?.addEventListener('click', () => navigate('#/pengaturan'));
     document.getElementById('btnLogoutSide')?.addEventListener('click', handleLogout);
     document.getElementById('btnInstallTop')?.addEventListener('click', triggerPwaInstall);
   }

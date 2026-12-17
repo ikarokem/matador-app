@@ -108,10 +108,10 @@ window.MatadorCuti = (() => {
 
     const tabsHtml = `
       <div class="tab-bar no-print">
-        <button type="button" class="tab-btn ${state.tab === 'pengajuan' ? 'active' : ''}" data-cuti-tab="pengajuan">Pengajuan & Saldo</button>
+        <button type="button" class="tab-btn ${state.tab === 'pengajuan' ? 'active' : ''}" data-cuti-tab="pengajuan">Pengajuan</button>
         ${canSeeTeam ? `
           <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
-          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Rekap & Saldo</button>
+          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Rekap</button>
         ` : ''}
       </div>
     `;

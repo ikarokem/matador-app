@@ -1,11 +1,10 @@
 /**
  * Modul UI Reusable untuk Stok Beverage & Stok Consumable
  * - Tab Daftar Stok: Master Barang + Ubah (termasuk koreksi Stok Saat Ini & tombol Delete).
- * - Tab Riwayat Transaksi: Tanggal (tanpa jam), Requestor, Lantai, Multi-produk (+ Tambah Produk),
+ * - Tab Riwayat Transaksi: Tanggal (tanpa jam), Requestor, Lantai/Dept, Multi-produk (+ Tambah Produk),
  *   serta Ubah & Delete transaksi untuk Supervisor (otomatis menyesuaikan stok).
  */
 window.MatadorStok = (() => {
-  const LANTAI_DEFAULT = ['Basement', 'Ground / Lantai 1', 'Lantai 2', 'Lantai 3', 'Lantai 4', 'Lantai 5', 'Rooftop'];
 
   function esc(str) {
     return String(str === undefined || str === null ? '' : str)
@@ -71,7 +70,7 @@ window.MatadorStok = (() => {
       </div>
 
       <div class="toolbar no-print">
-        <input type="search" id="stokSearch" class="form-control search-box" placeholder="${state.tab === 'barang' ? 'Cari kode atau nama barang...' : 'Cari barang, requestor, lantai, atau keterangan...'}" value="${esc(state.search)}">
+        <input type="search" id="stokSearch" class="form-control search-box" placeholder="${state.tab === 'barang' ? 'Cari kode atau nama barang...' : 'Cari barang, requestor, lantai/dept, atau keterangan...'}" value="${esc(state.search)}">
       </div>
 
       ${state.tab === 'barang' ? `
@@ -109,7 +108,7 @@ window.MatadorStok = (() => {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Tanggal</th><th>Requestor</th><th>Lantai</th><th>Barang</th><th>Jenis</th><th>Jumlah</th><th>Keterangan</th><th>Pencatat</th>${isSup ? '<th class="no-print">Aksi</th>' : ''}</tr>
+              <tr><th>Tanggal</th><th>Requestor</th><th>Lantai/Dept</th><th>Barang</th><th>Jenis</th><th>Jumlah</th><th>Keterangan</th><th>Pencatat</th>${isSup ? '<th class="no-print">Aksi</th>' : ''}</tr>
             </thead>
             <tbody>
               ${filteredTrx.length === 0
@@ -159,7 +158,7 @@ window.MatadorStok = (() => {
     document.getElementById('btnExportStokCsv').addEventListener('click', () => {
       if (state.tab === 'transaksi') {
         deps.Export.exportCsv(
-          ['Tanggal', 'Requestor', 'Lantai', 'Kode Barang', 'Nama Barang', 'Jenis', 'Jumlah', 'Keterangan', 'Pencatat'],
+          ['Tanggal', 'Requestor', 'Lantai/Dept', 'Kode Barang', 'Nama Barang', 'Jenis', 'Jumlah', 'Keterangan', 'Pencatat'],
           filteredTrx.map((t) => [formatTanggalId(t.tanggal), t.requestor || '', t.lantai || '', t.kodeBarang, t.namaBarang, t.jenis, t.jumlah, t.keterangan, t.pencatat]),
           `${appCode}_Transaksi_Matador.csv`
         );
@@ -293,11 +292,8 @@ window.MatadorStok = (() => {
             <input type="text" id="etRequestor" class="form-control" value="${esc(trx.requestor || '')}" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="etLantai">Lantai</label>
-            <input type="text" id="etLantai" class="form-control" list="stokLantaiListEdit" value="${esc(trx.lantai || '')}" required>
-            <datalist id="stokLantaiListEdit">
-              ${LANTAI_DEFAULT.map((l) => `<option value="${esc(l)}"></option>`).join('')}
-            </datalist>
+            <label class="form-label" for="etLantai">Lantai/Dept</label>
+            <input type="text" id="etLantai" class="form-control" value="${esc(trx.lantai || '')}" required placeholder="Contoh: Lantai 2 / Housekeeping">
           </div>
         </div>
         <div class="form-group">
@@ -372,11 +368,8 @@ window.MatadorStok = (() => {
             <input type="text" id="tRequestor" class="form-control" required placeholder="Nama peminta / penerima">
           </div>
           <div class="form-group">
-            <label class="form-label" for="tLantai">Lantai</label>
-            <input type="text" id="tLantai" class="form-control" list="stokLantaiList" required placeholder="Contoh: Lantai 2">
-            <datalist id="stokLantaiList">
-              ${LANTAI_DEFAULT.map((l) => `<option value="${esc(l)}"></option>`).join('')}
-            </datalist>
+            <label class="form-label" for="tLantai">Lantai/Dept</label>
+            <input type="text" id="tLantai" class="form-control" required placeholder="Contoh: Lantai 2 / Housekeeping">
           </div>
         </div>
 

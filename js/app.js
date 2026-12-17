@@ -816,7 +816,7 @@
           <div style="font-size:0.78rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--blue-primary); margin-bottom:2px;">${esc(getCompanyName())}</div>
           <h1 style="font-size:1.4rem;">Halo, ${esc(user.nama)}</h1>
           <div style="color:var(--text-muted); font-size:0.88rem;">
-            ID <span class="tabular" style="font-weight:700;">${esc(user.id)}</span> · ${esc(user.jabatan)} (${esc(user.divisi)}) · <span class="badge badge-blue">${esc(roleLabel)}</span>
+            ID <span class="tabular" style="font-weight:700;">${esc(user.id)}</span> · ${esc(user.jabatan)} · <span class="badge badge-blue">${esc(roleLabel)}</span>
           </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">

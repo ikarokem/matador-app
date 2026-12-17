@@ -16,6 +16,7 @@ window.MatadorCuti = (() => {
   }
 
   const state = {
+    userId: '',
     tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap'
     bootstrap: null,
     filterStatus: 'Menunggu',
@@ -90,6 +91,13 @@ window.MatadorCuti = (() => {
 
   async function render(deps) {
     const { renderShell, callCuti, Store, Auth, toast, openModal, closeModal, formatTanggalId, Export } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.bootstrap = null;
+      state.rekapData = null;
+      state.tab = 'pengajuan';
+    }
     const cached = Store.get('cuti_bootstrap');
     if (cached && cached.data && !state.bootstrap) {
       state.bootstrap = cached.data;
@@ -165,9 +173,10 @@ window.MatadorCuti = (() => {
 
   function renderPengajuanTab(b, role, formatTanggalId) {
     const isSup = role === 'Supervisor';
+    const curUser = window.MatadorAuth.getUser() || {};
     const s = b.saldoSaya || { jatah: 12, terpakai: 0, sisa: 12 };
     const filtered = (b.pengajuan || []).filter((p) => {
-      if (!isSup) return true;
+      if (!isSup) return p.idKaryawan === curUser.id;
       if (state.filterStatus && p.status !== state.filterStatus) return false;
       if (state.filterJenis && p.jenis !== state.filterJenis) return false;
       if (state.search) {

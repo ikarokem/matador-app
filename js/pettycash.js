@@ -27,6 +27,7 @@ window.MatadorPettyCash = (() => {
   }
 
   const state = {
+    userId: '',
     bulan: '',
     kategori: '',
     data: null
@@ -74,6 +75,11 @@ window.MatadorPettyCash = (() => {
 
   async function render(deps) {
     const { renderShell, Store, Auth, formatTanggalId } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.data = null;
+    }
     const cacheKey = `pc_bootstrap_${state.bulan}_${state.kategori}`;
     const cached = Store.get(cacheKey);
     if (cached && cached.data && !state.data) state.data = cached.data;

@@ -13,6 +13,7 @@ window.MatadorStok = (() => {
   }
 
   const state = {
+    userId: '',
     tab: 'barang', // 'barang' | 'transaksi'
     cacheByApp: {},
     search: ''
@@ -20,6 +21,13 @@ window.MatadorStok = (() => {
 
   async function render(deps, appCode) {
     const { renderShell, Store, Auth, formatTanggalId } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.cacheByApp = {};
+      state.search = '';
+      state.tab = 'barang';
+    }
     const isBeverage = appCode === 'stok-beverage';
     const title = isBeverage ? 'Stok Beverage' : 'Stok Consumable';
     const cacheKey = `stok_${appCode}`;

@@ -346,6 +346,12 @@
           toast(res.message || 'Login gagal.', 'danger');
           return;
         }
+        state.karyawanList = [];
+        state.leaders = [];
+        state.karyawanRole = '';
+        state.accessData = null;
+        state.logs = [];
+        state.settings = null;
         Auth.saveSession(res.data);
         state.summary = res.data.summary;
         toast('Selamat datang, ' + res.data.user.nama + '!', 'success');
@@ -830,6 +836,12 @@
     try {
       const res = await callCore('portalBootstrap', {});
       if (res.success && res.data) {
+        state.karyawanList = [];
+        state.leaders = [];
+        state.karyawanRole = '';
+        state.accessData = null;
+        state.logs = [];
+        state.settings = null;
         Auth.saveSession(res.data);
         state.summary = res.data.summary;
         if (state.route === '#/portal') renderPortal();
@@ -2090,8 +2102,12 @@
     } catch (e) {}
     Auth.clearSession();
     state.karyawanList = [];
+    state.leaders = [];
+    state.karyawanRole = '';
     state.accessData = null;
     state.logs = [];
+    state.settings = null;
+    state.summary = null;
     toast('Anda telah keluar.', 'info');
     navigate('#/login');
   }

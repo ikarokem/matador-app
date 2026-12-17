@@ -13,6 +13,7 @@ window.MatadorProject = (() => {
   }
 
   const state = {
+    userId: '',
     data: null,
     filterProyek: ''
   };
@@ -40,6 +41,12 @@ window.MatadorProject = (() => {
 
   async function render(deps) {
     const { renderShell, Store, Auth, formatTanggalId } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.data = null;
+      state.filterProyek = '';
+    }
     const cached = Store.get('project_bootstrap');
     if (cached && cached.data && !state.data) state.data = cached.data;
 

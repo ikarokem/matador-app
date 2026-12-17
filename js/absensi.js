@@ -11,6 +11,7 @@ window.MatadorAbsensi = (() => {
   }
 
   const state = {
+    userId: '',
     tab: 'absen', // 'absen' | 'riwayat' | 'fingerprint'
     data: null,
     gpsStatus: 'Menunggu lokasi...',
@@ -70,6 +71,12 @@ window.MatadorAbsensi = (() => {
 
   async function render(deps) {
     const { renderShell, Store, Auth } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.data = null;
+      state.tab = 'absen';
+    }
     const cached = Store.get('absensi_bootstrap');
     if (cached && cached.data && !state.data) state.data = cached.data;
 

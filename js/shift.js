@@ -33,6 +33,7 @@ window.MatadorShift = (() => {
   }
 
   const state = {
+    userId: '',
     startDate: mondayOfThisWeek(),
     daysCount: 7,
     onlyAssigned: true,
@@ -42,6 +43,12 @@ window.MatadorShift = (() => {
 
   async function render(deps) {
     const { renderShell, Store, Auth, formatTanggalId } = deps;
+    const curUserId = (Auth.getUser() || {}).id || '';
+    if (state.userId !== curUserId) {
+      state.userId = curUserId;
+      state.data = null;
+      state.draftEdits = {};
+    }
     const endDate = addDaysIso(state.startDate, state.daysCount - 1);
     const cacheKey = `shift_${state.startDate}_${endDate}`;
     const cached = Store.get(cacheKey);

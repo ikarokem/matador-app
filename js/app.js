@@ -216,8 +216,8 @@
             <div class="topbar-brand">
               <div class="brand-badge">M</div>
               <div>
-                <div class="brand-title" style="font-size:1.05rem;">MATADOR</div>
-                <div style="font-size:0.75rem; opacity:0.75;">${esc(companyName)}</div>
+                <div class="brand-title" style="font-size:1.08rem;">Matador</div>
+                <div style="font-size:0.78rem; font-weight:700; color:#93C5FD;">${esc(companyName)}</div>
               </div>
             </div>
             <nav class="sidebar-nav">${sidebarNavHtml}</nav>
@@ -238,9 +238,10 @@
           <header class="topbar mobile-only">
             <div class="topbar-brand">
               <div class="brand-badge">M</div>
-              <div>
-                <div class="brand-title" style="font-size:1rem;">MATADOR</div>
-                <div style="font-size:0.72rem; opacity:0.8;">${esc(user.nama)} (${esc(user.id)})</div>
+              <div style="min-width:0;">
+                <div class="brand-title" style="font-size:1.02rem; line-height:1.15;">Matador</div>
+                <div style="font-size:0.76rem; font-weight:700; color:#93C5FD; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(companyName)}</div>
+                <div style="font-size:0.7rem; opacity:0.8; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(user.nama)} (${esc(user.id)})</div>
               </div>
             </div>
             <div class="topbar-actions">
@@ -813,7 +814,6 @@
     renderShell(`
       <div class="page-header">
         <div>
-          <div style="font-size:0.78rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--blue-primary); margin-bottom:2px;">${esc(getCompanyName())}</div>
           <h1 style="font-size:1.4rem;">Halo, ${esc(user.nama)}</h1>
           <div style="color:var(--text-muted); font-size:0.88rem;">
             ID <span class="tabular" style="font-weight:700;">${esc(user.id)}</span> · ${esc(user.jabatan)} · <span class="badge badge-blue">${esc(roleLabel)}</span>

@@ -154,11 +154,27 @@
     return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   }
 
+  function getCompanyName() {
+    const pub = Auth.getPublicSettings() || {};
+    return pub.namaPerusahaan || localStorage.getItem('matador:v1:companyName') || 'Matador Operasional';
+  }
+
+  function cacheCompanyName(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    try {
+      localStorage.setItem('matador:v1:companyName', clean);
+      const cur = Auth.getPublicSettings() || {};
+      cur.namaPerusahaan = clean;
+      localStorage.setItem('matador:v1:settings', JSON.stringify(cur));
+    } catch (e) {}
+  }
+
   function renderShell(contentHtml) {
     const user = Auth.getUser() || {};
     const navItems = getNavItems();
     const pubSettings = Auth.getPublicSettings();
-    const companyName = pubSettings.namaPerusahaan || 'Matador';
+    const companyName = getCompanyName();
     const currentHash = state.route;
 
     const sidebarNavHtml = navItems
@@ -271,7 +287,8 @@
               <div class="brand-badge" style="width:44px; height:44px; font-size:1.25rem;">M</div>
               <div>
                 <h1 style="font-size:1.35rem;">Matador</h1>
-                <div style="font-size:0.82rem; color:var(--text-muted);">Masuk dengan ID Karyawan 8 digit</div>
+                <div id="loginCompanyName" style="font-size:0.84rem; font-weight:700; color:var(--blue-primary);">${esc(getCompanyName())}</div>
+                <div style="font-size:0.8rem; color:var(--text-muted);">Masuk dengan ID Karyawan 8 digit</div>
               </div>
             </div>
             <button type="button" class="btn btn-secondary btn-icon" id="btnLoginTheme" title="Mode Gelap/Terang">
@@ -323,6 +340,24 @@
 
     document.getElementById('btnInstallLogin')?.addEventListener('click', triggerPwaInstall);
 
+    if (configured && !state.publicConfigFetched) {
+      state.publicConfigFetched = true;
+      const coreUrl = window.MatadorConfig.getEndpoints().CORE_API_URL;
+      if (coreUrl && !coreUrl.includes('GANTI_DENGAN_ID')) {
+        fetch(`${coreUrl}${coreUrl.includes('?') ? '&' : '?'}action=publicConfig`)
+          .then((r) => r.json())
+          .then((j) => {
+            const nm = j && j.success && j.data && j.data.namaPerusahaan;
+            if (nm) {
+              cacheCompanyName(nm);
+              const el = document.getElementById('loginCompanyName');
+              if (el) el.textContent = nm;
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('loginId').value.trim();
@@ -353,6 +388,9 @@
         state.logs = [];
         state.settings = null;
         Auth.saveSession(res.data);
+        if (res.data.publicSettings && res.data.publicSettings.namaPerusahaan) {
+          cacheCompanyName(res.data.publicSettings.namaPerusahaan);
+        }
         state.summary = res.data.summary;
         toast('Selamat datang, ' + res.data.user.nama + '!', 'success');
         navigate('#/portal');
@@ -775,6 +813,7 @@
     renderShell(`
       <div class="page-header">
         <div>
+          <div style="font-size:0.78rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--blue-primary); margin-bottom:2px;">${esc(getCompanyName())}</div>
           <h1 style="font-size:1.4rem;">Halo, ${esc(user.nama)}</h1>
           <div style="color:var(--text-muted); font-size:0.88rem;">
             ID <span class="tabular" style="font-weight:700;">${esc(user.id)}</span> · ${esc(user.jabatan)} (${esc(user.divisi)}) · <span class="badge badge-blue">${esc(roleLabel)}</span>
@@ -843,6 +882,9 @@
         state.logs = [];
         state.settings = null;
         Auth.saveSession(res.data);
+        if (res.data.publicSettings && res.data.publicSettings.namaPerusahaan) {
+          cacheCompanyName(res.data.publicSettings.namaPerusahaan);
+        }
         state.summary = res.data.summary;
         if (state.route === '#/portal') renderPortal();
         if (showToast) toast('Portal berhasil disegarkan.', 'success');
@@ -1953,7 +1995,11 @@
           return;
         }
         state.settings = res.data;
+        if (res.data && res.data.nama_perusahaan) {
+          cacheCompanyName(res.data.nama_perusahaan);
+        }
         toast('Pengaturan berhasil disimpan.', 'success');
+        renderPengaturan();
       } catch (err) {
         toast(err.message, 'danger');
       } finally {

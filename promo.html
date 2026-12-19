@@ -208,7 +208,7 @@
         </div>
         <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted); cursor:pointer;">
           <input type="checkbox" id="chkTtsPreview" checked>
-          <span>🗣️ Bacakan narasi otomatis saat Putar Pratinjau</span>
+          <span>🗣️ Bacakan teks saat Putar Pratinjau (khusus pratinjau, tidak ikut terekam ke .webm)</span>
         </label>
         <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted); cursor:pointer;">
           <input type="checkbox" id="chkMicNarration">
@@ -220,9 +220,8 @@
             <button type="button" class="btn-secondary" id="btnClearNarrationFile" style="padding:4px 8px; font-size:0.75rem; display:none;">✕ Hapus</button>
           </div>
           <input type="file" id="narrationFileInput" accept="audio/*" style="font-size:0.78rem; color:var(--muted); width:100%;">
-          <div id="narrationFileInfo" style="font-size:0.75rem; color:var(--muted);">Belum ada file suara — gunakan mikrofon atau unggah MP3/WAV narasi AI agar ikut terekam ke video.</div>
+          <div id="narrationFileInfo" style="font-size:0.75rem; color:var(--muted);">Belum ada file suara — unggah file MP3/WAV narasi atau centang mikrofon di atas agar ikut terekam ke video.</div>
         </div>
-        <audio id="customNarrationAudio" preload="auto" style="display:none;"></audio>
         <button type="button" class="btn-success" id="btnExportVideo">⬇️ Rekam &amp; Unduh Video (.webm + Audio)</button>
         <div class="status-note" id="exportStatus">
           Dilengkapi musik latar &amp; efek suara otomatis (format 9:16 untuk grup WhatsApp).
@@ -301,7 +300,6 @@
     const narrationFileInput = document.getElementById('narrationFileInput');
     const btnClearNarrationFile = document.getElementById('btnClearNarrationFile');
     const narrationFileInfo = document.getElementById('narrationFileInfo');
-    const customNarrationAudio = document.getElementById('customNarrationAudio');
     const btnCopyAllScript = document.getElementById('btnCopyAllScript');
     const exportStatus = document.getElementById('exportStatus');
     const sceneListEl = document.getElementById('sceneList');
@@ -326,14 +324,15 @@
     let prevSceneIdx = -1;
     let prevCheckDone = 0;
     let micStream = null;
-    let customAudioUrl = '';
-    let customMediaNode = null;
+    let customAudioBuffer = null;
+    let customBufferSource = null;
+    let customFileRawBytes = null;
     let narrationGain = null;
 
     function speakScenePreview(sceneIdx) {
       if (!isPlaying || isExporting || isMuted) return;
       if (!chkTtsPreview || !chkTtsPreview.checked) return;
-      if (customAudioUrl) return; // pakai file audio khusus jika diunggah
+      if (customAudioBuffer) return; // pakai file audio khusus jika diunggah
       if (!('speechSynthesis' in window)) return;
       const sc = SCENES[sceneIdx];
       if (!sc) return;
@@ -362,10 +361,10 @@
       if (!audioCtx) {
         audioCtx = new AudioCtor();
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = customAudioUrl ? 0.25 : 0.75;
+        masterGain.gain.value = customAudioBuffer ? 0.20 : 0.75;
 
         narrationGain = audioCtx.createGain();
-        narrationGain.gain.value = 1.0;
+        narrationGain.gain.value = 1.4;
 
         speakerGain = audioCtx.createGain();
         speakerGain.gain.value = isMuted ? 0 : 1;
@@ -377,14 +376,8 @@
         masterGain.connect(audioDest);
         narrationGain.connect(audioDest);
       }
-      if (!customMediaNode && customNarrationAudio) {
-        try {
-          customMediaNode = audioCtx.createMediaElementSource(customNarrationAudio);
-          customMediaNode.connect(narrationGain);
-        } catch (e) {}
-      }
       if (masterGain) {
-        masterGain.gain.setValueAtTime(customAudioUrl ? 0.25 : 0.75, audioCtx.currentTime);
+        masterGain.gain.setValueAtTime(customAudioBuffer ? 0.20 : 0.75, audioCtx.currentTime);
       }
       if (audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
@@ -461,10 +454,12 @@
       musicStep = Math.floor(currentTime * 2);
       tickMusicStep();
       musicTimer = setInterval(tickMusicStep, 480); // ~125 BPM upbeat
-      if (customAudioUrl && customNarrationAudio) {
+      if (customAudioBuffer && audioCtx && narrationGain && currentTime < customAudioBuffer.duration) {
         try {
-          customNarrationAudio.currentTime = currentTime;
-          customNarrationAudio.play().catch(() => {});
+          customBufferSource = audioCtx.createBufferSource();
+          customBufferSource.buffer = customAudioBuffer;
+          customBufferSource.connect(narrationGain);
+          customBufferSource.start(0, Math.max(0, currentTime));
         } catch (e) {}
       }
     }
@@ -475,36 +470,41 @@
         musicTimer = null;
       }
       stopTtsPreview();
-      if (customNarrationAudio && !customNarrationAudio.paused) {
-        try { customNarrationAudio.pause(); } catch (e) {}
+      if (customBufferSource) {
+        try { customBufferSource.stop(); } catch (e) {}
+        try { customBufferSource.disconnect(); } catch (e) {}
+        customBufferSource = null;
       }
     }
 
-    narrationFileInput.addEventListener('change', (e) => {
+    narrationFileInput.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      if (customAudioUrl) URL.revokeObjectURL(customAudioUrl);
-      customAudioUrl = URL.createObjectURL(file);
-      customNarrationAudio.src = customAudioUrl;
-      btnClearNarrationFile.style.display = 'inline-flex';
-      narrationFileInfo.textContent = `✅ File narasi siap digabung: ${file.name} (musik otomatis diperlembut agar suara jelas).`;
-      if (masterGain && audioCtx) {
-        masterGain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+      narrationFileInfo.textContent = 'Memproses file audio...';
+      try {
+        ensureAudioEngine();
+        customFileRawBytes = await file.arrayBuffer();
+        customAudioBuffer = await audioCtx.decodeAudioData(customFileRawBytes.slice(0));
+        btnClearNarrationFile.style.display = 'inline-flex';
+        narrationFileInfo.textContent = `✅ File narasi siap (${customAudioBuffer.duration.toFixed(1)} detik): ${file.name} — musik otomatis diperlembut.`;
+        if (masterGain && audioCtx) {
+          masterGain.gain.setValueAtTime(0.20, audioCtx.currentTime);
+        }
+      } catch (err) {
+        customAudioBuffer = null;
+        customFileRawBytes = null;
+        btnClearNarrationFile.style.display = 'none';
+        narrationFileInfo.textContent = `❌ Gagal membaca file audio (${err.message || 'format tidak didukung browser'}). Gunakan file .mp3 atau .wav.`;
       }
     });
 
     btnClearNarrationFile.addEventListener('click', () => {
-      if (customNarrationAudio) {
-        customNarrationAudio.pause();
-        customNarrationAudio.removeAttribute('src');
-      }
-      if (customAudioUrl) {
-        URL.revokeObjectURL(customAudioUrl);
-        customAudioUrl = '';
-      }
+      stopAudioPlayback();
+      customAudioBuffer = null;
+      customFileRawBytes = null;
       narrationFileInput.value = '';
       btnClearNarrationFile.style.display = 'none';
-      narrationFileInfo.textContent = 'Belum ada file suara — gunakan mikrofon atau unggah MP3/WAV narasi AI agar ikut terekam ke video.';
+      narrationFileInfo.textContent = 'Belum ada file suara — unggah file MP3/WAV narasi atau centang mikrofon di atas agar ikut terekam ke video.';
       if (masterGain && audioCtx) {
         masterGain.gain.setValueAtTime(0.75, audioCtx.currentTime);
       }

@@ -204,10 +204,15 @@
         <div class="btn-row">
           <button type="button" class="btn-primary" id="btnPlayPause">▶ Putar</button>
           <button type="button" class="btn-secondary" id="btnReplay">↺ Ulang</button>
+          <button type="button" class="btn-secondary" id="btnMute" title="Matikan/Nyalakan Musik">🔊 Musik</button>
         </div>
-        <button type="button" class="btn-success" id="btnExportVideo">⬇️ Rekam &amp; Unduh Video (.webm)</button>
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted); cursor:pointer;">
+          <input type="checkbox" id="chkMicNarration">
+          <span>🎙️ Rekam suara mikrofon juga (baca naskah saat merekam)</span>
+        </label>
+        <button type="button" class="btn-success" id="btnExportVideo">⬇️ Rekam &amp; Unduh Video (.webm + Audio)</button>
         <div class="status-note" id="exportStatus">
-          Format vertikal 9:16 (1080×1920) siap kirim ke grup WhatsApp karyawan.
+          Dilengkapi musik latar &amp; efek suara otomatis (format 9:16 untuk grup WhatsApp).
         </div>
       </div>
     </div>
@@ -273,6 +278,8 @@
     const btnPlayPause = document.getElementById('btnPlayPause');
     const btnReplay = document.getElementById('btnReplay');
     const btnExportVideo = document.getElementById('btnExportVideo');
+    const btnMute = document.getElementById('btnMute');
+    const chkMicNarration = document.getElementById('chkMicNarration');
     const exportStatus = document.getElementById('exportStatus');
     const sceneListEl = document.getElementById('sceneList');
     const canvasWrap = document.getElementById('canvasWrap');
@@ -281,7 +288,129 @@
     let currentTime = 0;
     let isPlaying = false;
     let isExporting = false;
+    let isMuted = false;
     let lastTs = 0;
+
+    // =========================================================================
+    // AUDIO ENGINE (Musik Latar Corporate & Efek Suara via Web Audio API)
+    // =========================================================================
+    let audioCtx = null;
+    let masterGain = null;
+    let speakerGain = null;
+    let audioDest = null;
+    let musicTimer = null;
+    let musicStep = 0;
+    let prevSceneIdx = -1;
+    let prevCheckDone = 0;
+    let micStream = null;
+
+    function ensureAudioEngine() {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return null;
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.75;
+
+        speakerGain = audioCtx.createGain();
+        speakerGain.gain.value = isMuted ? 0 : 1;
+
+        audioDest = audioCtx.createMediaStreamDestination();
+        masterGain.connect(speakerGain);
+        speakerGain.connect(audioCtx.destination);
+        masterGain.connect(audioDest);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type, volume, delay = 0) {
+      if (!audioCtx || !masterGain) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.001, volume), now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now);
+      osc.stop(now + duration + 0.03);
+    }
+
+    function playSceneChime() {
+      playTone(523.25, 0.25, 'sine', 0.14, 0);
+      playTone(659.25, 0.30, 'sine', 0.14, 0.07);
+      playTone(783.99, 0.42, 'triangle', 0.12, 0.14);
+    }
+
+    function playCheckPop() {
+      playTone(783.99, 0.12, 'sine', 0.16, 0);
+      playTone(1046.5, 0.22, 'sine', 0.18, 0.05);
+    }
+
+    function tickMusicStep() {
+      if (!audioCtx || !masterGain) return;
+      // Progresi akor ceria: C - G - Am - F (2 bar per siklus, 4 ketuk per akor)
+      const chords = [
+        [261.63, 329.63, 392.00], // C
+        [196.00, 293.66, 392.00], // G
+        [220.00, 261.63, 329.63], // Am
+        [174.61, 261.63, 349.23]  // F
+      ];
+      const bassNotes = [130.81, 98.00, 110.00, 87.31];
+      const melodyNotes = [
+        523.25, 659.25, 783.99, 659.25,
+        587.33, 659.25, 783.99, 587.33,
+        523.25, 659.25, 880.00, 659.25,
+        523.25, 587.33, 698.46, 659.25
+      ];
+
+      const barIdx = Math.floor(musicStep / 4) % chords.length;
+      const beatInBar = musicStep % 4;
+      const chord = chords[barIdx];
+
+      // Bass lembut di ketukan 1 dan 3
+      if (beatInBar === 0 || beatInBar === 2) {
+        playTone(bassNotes[barIdx], 0.36, 'triangle', 0.13);
+      }
+      // Pad akor hangat di ketukan 1
+      if (beatInBar === 0) {
+        chord.forEach((f) => playTone(f, 1.05, 'sine', 0.055));
+      }
+      // Arpeggio ceria tiap ketukan
+      playTone(melodyNotes[musicStep % melodyNotes.length], 0.24, 'sine', 0.085);
+      musicStep++;
+    }
+
+    function startAudioPlayback() {
+      ensureAudioEngine();
+      stopAudioPlayback();
+      musicStep = Math.floor(currentTime * 2);
+      tickMusicStep();
+      musicTimer = setInterval(tickMusicStep, 480); // ~125 BPM upbeat
+    }
+
+    function stopAudioPlayback() {
+      if (musicTimer) {
+        clearInterval(musicTimer);
+        musicTimer = null;
+      }
+    }
+
+    btnMute.addEventListener('click', () => {
+      isMuted = !isMuted;
+      btnMute.textContent = isMuted ? '🔇 Bisu' : '🔊 Musik';
+      if (speakerGain && audioCtx) {
+        speakerGain.gain.setValueAtTime(isMuted ? 0 : 1, audioCtx.currentTime);
+      }
+    });
 
     function clamp01(v) { return Math.max(0, Math.min(1, v)); }
     function easeOutCubic(x) { return 1 - Math.pow(1 - clamp01(x), 3); }
@@ -836,11 +965,30 @@
     }
 
     function renderFrame(t) {
-      if (t < 6) renderScene1(t);
-      else if (t < 14) renderScene2(t - 6);
-      else if (t < 22) renderScene3(t - 14);
-      else if (t < 29) renderScene4(t - 22);
-      else renderScene5(t - 29);
+      let sceneIdx = 0;
+      if (t < 6) { sceneIdx = 0; renderScene1(t); }
+      else if (t < 14) { sceneIdx = 1; renderScene2(t - 6); }
+      else if (t < 22) { sceneIdx = 2; renderScene3(t - 14); }
+      else if (t < 29) { sceneIdx = 3; renderScene4(t - 22); }
+      else { sceneIdx = 4; renderScene5(t - 29); }
+
+      if ((isPlaying || isExporting) && audioCtx) {
+        if (sceneIdx !== prevSceneIdx) {
+          prevSceneIdx = sceneIdx;
+          playSceneChime();
+        }
+        if (sceneIdx === 3) {
+          const localT = t - 22;
+          const cnt = [1.8, 2.8, 3.9, 5.0].filter((x) => localT >= x).length;
+          if (cnt > prevCheckDone) playCheckPop();
+          prevCheckDone = cnt;
+        } else {
+          prevCheckDone = 0;
+        }
+      } else {
+        prevSceneIdx = sceneIdx;
+        prevCheckDone = 0;
+      }
 
       scrubber.value = t.toFixed(2);
       const sec = Math.floor(t);
@@ -863,6 +1011,7 @@
         currentTime = DURATION;
         renderFrame(currentTime);
         isPlaying = false;
+        stopAudioPlayback();
         btnPlayPause.textContent = '▶ Putar';
         playOverlay.classList.remove('hidden');
         return;
@@ -878,7 +1027,13 @@
       btnPlayPause.textContent = isPlaying ? '⏸ Jeda' : '▶ Putar';
       playOverlay.classList.toggle('hidden', isPlaying);
       lastTs = 0;
-      if (isPlaying) requestAnimationFrame(loop);
+      if (isPlaying) {
+        prevSceneIdx = -1;
+        startAudioPlayback();
+        requestAnimationFrame(loop);
+      } else {
+        stopAudioPlayback();
+      }
     }
 
     canvasWrap.addEventListener('click', togglePlay);
@@ -887,15 +1042,18 @@
       if (isExporting) return;
       currentTime = 0;
       isPlaying = true;
+      prevSceneIdx = -1;
       btnPlayPause.textContent = '⏸ Jeda';
       playOverlay.classList.add('hidden');
       lastTs = 0;
+      startAudioPlayback();
       requestAnimationFrame(loop);
     });
 
     scrubber.addEventListener('input', (e) => {
       if (isExporting) return;
       isPlaying = false;
+      stopAudioPlayback();
       btnPlayPause.textContent = '▶ Putar';
       playOverlay.classList.remove('hidden');
       currentTime = Number(e.target.value);
@@ -920,7 +1078,7 @@
       });
     });
 
-    btnExportVideo.addEventListener('click', () => {
+    btnExportVideo.addEventListener('click', async () => {
       if (isExporting) return;
       if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
         exportStatus.textContent = 'Browser ini tidak mendukung perekaman langsung. Gunakan Chrome atau Edge terbaru di komputer.';
@@ -928,22 +1086,55 @@
       }
 
       isPlaying = false;
+      stopAudioPlayback();
+      ensureAudioEngine();
+
+      let micSourceNode = null;
+      if (chkMicNarration && chkMicNarration.checked) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          micSourceNode = audioCtx.createMediaStreamSource(micStream);
+          const micGain = audioCtx.createGain();
+          micGain.gain.value = 1.25;
+          micSourceNode.connect(micGain);
+          micGain.connect(audioDest);
+        } catch (err) {
+          exportStatus.textContent = 'Izin mikrofon ditolak — merekam dengan musik latar saja.';
+        }
+      }
+
       isExporting = true;
+      prevSceneIdx = -1;
+      prevCheckDone = 0;
       playOverlay.classList.add('hidden');
       btnPlayPause.disabled = true;
       btnReplay.disabled = true;
       btnExportVideo.disabled = true;
-      btnExportVideo.textContent = '⏺️ Sedang Merekam Video (0%)...';
-      exportStatus.textContent = 'Jangan tutup tab ini selama 35 detik agar seluruh adegan terekam sempurna.';
+      btnExportVideo.textContent = '⏺️ Sedang Merekam Video + Audio (0%)...';
+      exportStatus.textContent = 'Jangan tutup tab ini selama 35 detik agar video dan musik terekam sempurna.';
 
-      const stream = canvas.captureStream(30);
-      const mimeOpts = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+      const videoStream = canvas.captureStream(30);
+      const tracks = [...videoStream.getVideoTracks()];
+      if (audioDest && audioDest.stream) {
+        tracks.push(...audioDest.stream.getAudioTracks());
+      }
+      const combinedStream = new MediaStream(tracks);
+
+      const mimeOpts = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm'];
       const chosenMime = mimeOpts.find((m) => MediaRecorder.isTypeSupported(m)) || '';
-      const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: 4500000 }) : new MediaRecorder(stream);
+      const recorder = chosenMime
+        ? new MediaRecorder(combinedStream, { mimeType: chosenMime, videoBitsPerSecond: 4500000, audioBitsPerSecond: 128000 })
+        : new MediaRecorder(combinedStream);
       const chunks = [];
 
       recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
+        stopAudioPlayback();
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+
         const blob = new Blob(chunks, { type: chosenMime || 'video/webm' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -957,11 +1148,12 @@
         btnPlayPause.disabled = false;
         btnReplay.disabled = false;
         btnExportVideo.disabled = false;
-        btnExportVideo.textContent = '⬇️ Rekam & Unduh Video (.webm)';
-        exportStatus.textContent = '✅ Selesai! File Sosialisasi_Matador_Karyawan.webm berhasil diunduh.';
+        btnExportVideo.textContent = '⬇️ Rekam & Unduh Video (.webm + Audio)';
+        exportStatus.textContent = '✅ Selesai! Video dengan musik latar berhasil diunduh (Sosialisasi_Matador_Karyawan.webm).';
       };
 
       currentTime = 0;
+      startAudioPlayback();
       recorder.start(200);
       const startWall = performance.now();
 
@@ -970,12 +1162,12 @@
         currentTime = Math.min(DURATION, elapsed);
         renderFrame(currentTime);
         const pct = Math.min(100, Math.round((currentTime / DURATION) * 100));
-        btnExportVideo.textContent = `⏺️ Sedang Merekam Video (${pct}%)...`;
+        btnExportVideo.textContent = `⏺️ Sedang Merekam Video + Audio (${pct}%)...`;
 
         if (elapsed < DURATION) {
           requestAnimationFrame(recordTick);
         } else {
-          setTimeout(() => recorder.stop(), 250);
+          setTimeout(() => recorder.stop(), 300);
         }
       }
       requestAnimationFrame(recordTick);

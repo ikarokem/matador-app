@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Sosialisasi Matador — Karyawan</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --blue: #2563eb;
+      --sky: #38bdf8;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .layout {
+      width: 100%;
+      max-width: 1060px;
+      display: grid;
+      grid-template-columns: minmax(280px, 390px) 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .player-card, .info-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+    }
+    .canvas-wrap {
+      height: min(60vh, 520px);
+      width: auto;
+      max-width: 100%;
+      aspect-ratio: 9 / 16;
+      margin: 0 auto;
+      background: #020617;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      position: relative;
+      cursor: pointer;
+    }
+    .play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: rgba(2, 6, 23, 0.35);
+      transition: opacity 0.15s ease;
+    }
+    .play-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .play-circle {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(37, 99, 235, 0.95);
+      color: #fff;
+      font-size: 28px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .controls {
+      margin-top: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--blue);
+      cursor: pointer;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #fff; flex: 1; }
+    .btn-success { background: #16a34a; color: #fff; width: 100%; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    .status-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .info-card h1 {
+      font-size: 1.3rem;
+      margin-bottom: 6px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+    .scene-list {
+      display: grid;
+      gap: 10px;
+    }
+    .scene-item {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .scene-item.active {
+      border-color: var(--sky);
+      background: rgba(37, 99, 235, 0.14);
+    }
+    .scene-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--sky);
+    }
+    .scene-vo {
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    .tips-box {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      font-size: 0.84rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="player-card">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="promoCanvas" width="1080" height="1920"></canvas>
+        <div class="play-overlay" id="playOverlay">
+          <div class="play-circle">▶</div>
+          <div style="font-weight:700; font-size:0.92rem; text-shadow:0 2px 6px rgba(0,0,0,0.8);">Klik untuk Memutar</div>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="scrubber-row">
+          <span id="timeNow">00:00</span>
+          <input type="range" id="scrubber" min="0" max="35" step="0.05" value="0">
+          <span>00:35</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn-primary" id="btnPlayPause">▶ Putar</button>
+          <button type="button" class="btn-secondary" id="btnReplay">↺ Ulang</button>
+        </div>
+        <button type="button" class="btn-success" id="btnExportVideo">⬇️ Rekam &amp; Unduh Video (.webm)</button>
+        <div class="status-note" id="exportStatus">
+          Format vertikal 9:16 (1080×1920) siap kirim ke grup WhatsApp karyawan.
+        </div>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <h1>Video Sosialisasi Matador (Karyawan Internal)</h1>
+      <p class="subtitle">
+        Durasi <strong>35 detik</strong> · Berisi panduan pasang di HP, cara login pakai NIK, serta fitur Ijin/Cuti, Jadwal Shift, Absensi, dan Checklist Project. Klik tiap adegan di bawah untuk melompat ke bagian tersebut.
+      </p>
+
+      <div class="scene-list" id="sceneList"></div>
+
+      <div class="tips-box">
+        <strong>Cara Pakai &amp; Kirim ke Grup WhatsApp:</strong><br>
+        1. Klik <strong>⬇️ Rekam &amp; Unduh Video (.webm)</strong> di Chrome/Edge desktop dan tunggu 35 detik hingga file <code>Sosialisasi_Matador_Karyawan.webm</code> otomatis terunduh.<br>
+        2. File video bisa langsung dikirim ke WhatsApp, atau dibuka di <strong>CapCut / Canva</strong> jika Anda ingin menambahkan musik latar atau rekaman suara (<em>voiceover</em>) menggunakan naskah di atas.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DURATION = 35; // detik
+    const SCENES = [
+      {
+        id: 1, start: 0, end: 6,
+        title: 'Adegan 1 · Pembuka',
+        timeLabel: '00:00 – 00:06',
+        vo: '“Sekarang semua urusan kerja lebih praktis dalam satu aplikasi: Matador! Mulai dari absen, ijin cuti, jadwal shift, sampai laporan tugas harian.”'
+      },
+      {
+        id: 2, start: 6, end: 14,
+        title: 'Adegan 2 · Pasang di HP & Cara Login',
+        timeLabel: '00:06 – 00:14',
+        vo: '“Cukup buka link Matador lewat Chrome atau Safari, lalu tekan Pasang di HP. Masuk pakai 8 digit ID Karyawan dan PIN awal 6 digit terakhir NIK Anda, lalu segera ganti PIN di menu Profil.”'
+      },
+      {
+        id: 3, start: 14, end: 22,
+        title: 'Adegan 3 · Ijin/Cuti & Jadwal Shift',
+        timeLabel: '00:14 – 00:22',
+        vo: '“Mau ajukan Cuti, Sakit, atau Ijin? Cukup dari HP, sisa saldo dan riwayat langsung terlihat. Jadwal shift mingguan juga selalu terupdate otomatis.”'
+      },
+      {
+        id: 4, start: 22, end: 29,
+        title: 'Adegan 4 · Absensi & Checklist Project',
+        timeLabel: '00:22 – 00:29',
+        vo: '“Ada tugas luar atau mesin sidik jari bermasalah? Pakai Absensi Backup. Untuk pekerjaan proyek, tinggal centang Checklist Tugas dan progres otomatis terhitung.”'
+      },
+      {
+        id: 5, start: 29, end: 35,
+        title: 'Adegan 5 · Penutup & Ajakan',
+        timeLabel: '00:29 – 00:35',
+        vo: '“Lebih cepat, rapi, dan transparan. Yuk pasang aplikasi Matador di HP Anda sekarang juga!”'
+      }
+    ];
+
+    const canvas = document.getElementById('promoCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const scrubber = document.getElementById('scrubber');
+    const timeNowEl = document.getElementById('timeNow');
+    const btnPlayPause = document.getElementById('btnPlayPause');
+    const btnReplay = document.getElementById('btnReplay');
+    const btnExportVideo = document.getElementById('btnExportVideo');
+    const exportStatus = document.getElementById('exportStatus');
+    const sceneListEl = document.getElementById('sceneList');
+    const canvasWrap = document.getElementById('canvasWrap');
+    const playOverlay = document.getElementById('playOverlay');
+
+    let currentTime = 0;
+    let isPlaying = false;
+    let isExporting = false;
+    let lastTs = 0;
+
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+    function easeOutCubic(x) { return 1 - Math.pow(1 - clamp01(x), 3); }
+    function easeOutBack(x) {
+      const t = clamp01(x);
+      const c1 = 1.70158, c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawBg(t, accentHue) {
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, '#0b1635');
+      grad.addColorStop(0.55, '#13285e');
+      grad.addColorStop(1, '#091128');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Dekorasi lingkaran lembut bergerak
+      const p1x = W * 0.82 + Math.sin(t * 0.6) * 40;
+      const p1y = H * 0.16 + Math.cos(t * 0.5) * 30;
+      const rg1 = ctx.createRadialGradient(p1x, p1y, 20, p1x, p1y, 430);
+      rg1.addColorStop(0, accentHue || 'rgba(56, 189, 248, 0.28)');
+      rg1.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = rg1;
+      ctx.fillRect(0, 0, W, H);
+
+      const p2x = W * 0.18 + Math.cos(t * 0.45) * 35;
+      const p2y = H * 0.82 + Math.sin(t * 0.55) * 35;
+      const rg2 = ctx.createRadialGradient(p2x, p2y, 20, p2x, p2y, 460);
+      rg2.addColorStop(0, 'rgba(37, 99, 235, 0.30)');
+      rg2.addColorStop(1, 'rgba(37, 99, 235, 0)');
+      ctx.fillStyle = rg2;
+      ctx.fillRect(0, 0, W, H);
+
+      // Header kecil atas
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      roundRect(72, 74, 240, 62, 31);
+      ctx.fill();
+      ctx.fillStyle = '#2563eb';
+      roundRect(84, 84, 42, 42, 12);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 24px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('M', 105, 113);
+      ctx.textAlign = 'left';
+      ctx.font = '800 25px Segoe UI, sans-serif';
+      ctx.fillText('MATADOR', 140, 113);
+
+      // Bar progres tipis di paling atas
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(0, 0, W, 10);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, 0, W * clamp01(t / DURATION), 10);
+    }
+
+    function drawWrappedText(text, x, y, maxWidth, lineHeight) {
+      const words = text.split(' ');
+      let line = '';
+      let curY = y;
+      for (let i = 0; i < words.length; i++) {
+        const test = line + words[i] + ' ';
+        if (ctx.measureText(test).width > maxWidth && i > 0) {
+          ctx.fillText(line.trim(), x, curY);
+          line = words[i] + ' ';
+          curY += lineHeight;
+        } else {
+          line = test;
+        }
+      }
+      if (line.trim()) ctx.fillText(line.trim(), x, curY);
+      return curY;
+    }
+
+    function drawSubtitleBar(text) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      roundRect(56, H - 235, W - 112, 165, 26);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 33px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      drawWrappedText(text, W / 2, H - 175, W - 180, 46);
+    }
+
+    function drawPhoneFrame(x, y, w, h, scale = 1, alpha = 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-(x + w / 2), -(y + h / 2));
+
+      // Bayangan HP
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      roundRect(x + 12, y + 24, w, h, 56);
+      ctx.fill();
+
+      // Bodi HP
+      ctx.fillStyle = '#0f172a';
+      roundRect(x, y, w, h, 54);
+      ctx.fill();
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      // Layar HP
+      ctx.fillStyle = '#f8fafc';
+      roundRect(x + 20, y + 22, w - 40, h - 44, 40);
+      ctx.fill();
+
+      // Notch
+      ctx.fillStyle = '#0f172a';
+      roundRect(x + w / 2 - 80, y + 32, 160, 26, 13);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function renderScene1(localT) {
+      drawBg(localT, 'rgba(56, 189, 248, 0.30)');
+      const p1 = easeOutBack(localT / 0.8);
+      const p2 = easeOutCubic((localT - 0.5) / 0.8);
+      const p3 = easeOutCubic((localT - 1.1) / 0.8);
+
+      // Logo besar tengah
+      ctx.save();
+      ctx.translate(W / 2, 430);
+      ctx.scale(p1, p1);
+      ctx.fillStyle = '#2563eb';
+      roundRect(-105, -105, 210, 210, 52);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 120px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('M', 0, 42);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = p2;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 66px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Semua Urusan Kerja', W / 2, 665 + (1 - p2) * 35);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('Dalam Satu Genggaman', W / 2, 745 + (1 - p2) * 35);
+      ctx.restore();
+
+      // Kartu modul melayang
+      const chips = [
+        { label: '📅 Ijin & Cuti', bg: '#ec4899', delay: 1.2 },
+        { label: '📍 Absensi GPS', bg: '#10b981', delay: 1.4 },
+        { label: '🕒 Jadwal Shift', bg: '#06b6d4', delay: 1.6 },
+        { label: '✅ Checklist Tugas', bg: '#6366f1', delay: 1.8 }
+      ];
+      chips.forEach((ch, idx) => {
+        const cp = easeOutBack((localT - ch.delay) / 0.55);
+        if (cp <= 0) return;
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = 115 + col * 440;
+        const cy = 890 + row * 140;
+        ctx.save();
+        ctx.globalAlpha = clamp01(cp);
+        ctx.fillStyle = ch.bg;
+        roundRect(cx, cy + (1 - cp) * 30, 410, 108, 24);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 34px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(ch.label, cx + 205, cy + 67 + (1 - cp) * 30);
+        ctx.restore();
+      });
+
+      ctx.save();
+      ctx.globalAlpha = p3;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 34px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Praktis · Cepat · Bisa Dipasang di HP', W / 2, 1270);
+      ctx.restore();
+
+      drawSubtitleBar('Semua urusan kerja kini dalam 1 aplikasi: Matador!');
+    }
+
+    function renderScene2(localT) {
+      drawBg(6 + localT, 'rgba(37, 99, 235, 0.36)');
+      const pTitle = easeOutCubic(localT / 0.6);
+      ctx.save();
+      ctx.globalAlpha = pTitle;
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '800 34px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('LANGKAH 1 · PASANG & MASUK', W / 2, 235);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px Segoe UI, sans-serif';
+      ctx.fillText('Tanpa Ribet, Pakai NIK', W / 2, 305);
+      ctx.restore();
+
+      const pPhone = easeOutBack((localT - 0.3) / 0.7);
+      const px = 190, py = 370, pw = 700, ph = 1150;
+      drawPhoneFrame(px, py, pw, ph, 0.92 + 0.08 * pPhone, clamp01(pPhone));
+
+      if (pPhone > 0.2) {
+        ctx.save();
+        ctx.globalAlpha = clamp01((pPhone - 0.2) / 0.8);
+        // Isi layar Login dalam HP
+        ctx.fillStyle = '#1e3a8a';
+        roundRect(px + 20, py + 22, pw - 40, 125, 36);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 38px Segoe UI, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('Matador', px + 65, py + 102);
+
+        // Card Form Login
+        ctx.fillStyle = '#ffffff';
+        roundRect(px + 60, py + 190, pw - 120, 620, 28);
+        ctx.fill();
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 28px Segoe UI, sans-serif';
+        ctx.fillText('ID Karyawan (8 digit NIK)', px + 95, py + 265);
+        ctx.fillStyle = '#f1f5f9';
+        roundRect(px + 95, py + 285, pw - 190, 74, 16);
+        ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '700 34px Consolas, monospace';
+        ctx.fillText('12548113', px + 120, py + 335);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 28px Segoe UI, sans-serif';
+        ctx.fillText('PIN Awal (6 digit terakhir NIK)', px + 95, py + 425);
+        ctx.fillStyle = '#eff6ff';
+        roundRect(px + 95, py + 445, pw - 190, 74, 16);
+        ctx.fill();
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = '#2563eb';
+        ctx.font = '800 36px Consolas, monospace';
+        ctx.fillText('548113', px + 120, py + 495);
+
+        // Tombol Masuk
+        ctx.fillStyle = '#2563eb';
+        roundRect(px + 95, py + 565, pw - 190, 84, 18);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 32px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Masuk ke Portal', px + pw / 2, py + 619);
+
+        // Tombol Pasang di HP
+        const pulse = 1 + Math.sin(localT * 6) * 0.03;
+        ctx.save();
+        ctx.translate(px + pw / 2, py + 725);
+        ctx.scale(pulse, pulse);
+        ctx.fillStyle = '#e0f2fe';
+        roundRect(-(pw - 190) / 2, -36, pw - 190, 72, 16);
+        ctx.fill();
+        ctx.fillStyle = '#0369a1';
+        ctx.font = '800 28px Segoe UI, sans-serif';
+        ctx.fillText('📲 Pasang di HP (Chrome/Safari)', 0, 10);
+        ctx.restore();
+
+        // Info ganti PIN
+        const pNote = easeOutCubic((localT - 2.4) / 0.7);
+        ctx.globalAlpha *= pNote;
+        ctx.fillStyle = '#fef3c7';
+        roundRect(px + 60, py + 850, pw - 120, 145, 22);
+        ctx.fill();
+        ctx.fillStyle = '#92400e';
+        ctx.font = '700 26px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        drawWrappedText('Setelah masuk pertama kali, segera ubah PIN Anda di menu Profil!', px + pw / 2, py + 908, pw - 170, 38);
+
+        ctx.restore();
+      }
+
+      drawSubtitleBar('Login pakai 8 digit ID & PIN 6 digit terakhir NIK, lalu pasang di HP!');
+    }
+
+    function renderScene3(localT) {
+      drawBg(14 + localT, 'rgba(236, 72, 153, 0.28)');
+      const pT = easeOutCubic(localT / 0.6);
+      ctx.save();
+      ctx.globalAlpha = pT;
+      ctx.fillStyle = '#f472b6';
+      ctx.font = '800 34px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('IJIN / CUTI & JADWAL SHIFT', W / 2, 235);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px Segoe UI, sans-serif';
+      ctx.fillText('Cek Saldo & Shift di HP', W / 2, 305);
+      ctx.restore();
+
+      // Kartu 1: Ijin / Cuti
+      const c1 = easeOutBack((localT - 0.3) / 0.7);
+      ctx.save();
+      ctx.globalAlpha = clamp01(c1);
+      ctx.fillStyle = '#ffffff';
+      roundRect(80, 380 + (1 - c1) * 40, W - 160, 460, 32);
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 38px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('📅 Pengajuan Ijin / Cuti', 130, 455 + (1 - c1) * 40);
+
+      // 3 Kotak Saldo
+      const stats = [
+        { lbl: 'Jatah', val: '12 hr', col: '#1e293b' },
+        { lbl: 'Terpakai', val: '2 hr', col: '#2563eb' },
+        { lbl: 'Sisa Saldo', val: '10 hr', col: '#16a34a' }
+      ];
+      stats.forEach((st, i) => {
+        const sx = 130 + i * 280;
+        const sy = 495 + (1 - c1) * 40;
+        ctx.fillStyle = '#f1f5f9';
+        roundRect(sx, sy, 256, 145, 20);
+        ctx.fill();
+        ctx.fillStyle = '#64748b';
+        ctx.font = '700 24px Segoe UI, sans-serif';
+        ctx.fillText(st.lbl, sx + 22, sy + 48);
+        ctx.fillStyle = st.col;
+        ctx.font = '800 44px Segoe UI, sans-serif';
+        ctx.fillText(st.val, sx + 22, sy + 112);
+      });
+
+      ctx.fillStyle = '#dcfce7';
+      roundRect(130, 675 + (1 - c1) * 40, W - 260, 115, 20);
+      ctx.fill();
+      ctx.fillStyle = '#166534';
+      ctx.font = '700 28px Segoe UI, sans-serif';
+      ctx.fillText('✓ Cuti · Sakit · Ijin · Khusus langsung dari HP', 160, 725 + (1 - c1) * 40);
+      ctx.font = '600 24px Segoe UI, sans-serif';
+      ctx.fillText('Riwayat & status persetujuan otomatis terpantau.', 160, 765 + (1 - c1) * 40);
+      ctx.restore();
+
+      // Kartu 2: Jadwal Shift
+      const c2 = easeOutBack((localT - 1.5) / 0.7);
+      ctx.save();
+      ctx.globalAlpha = clamp01(c2);
+      ctx.fillStyle = '#ffffff';
+      roundRect(80, 900 + (1 - c2) * 40, W - 160, 480, 32);
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 38px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('🕒 Jadwal Shift Kerja', 130, 975 + (1 - c2) * 40);
+
+      const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+      const codes = ['P', 'P', 'S', 'S', 'M', 'OFF', 'OFF'];
+      days.forEach((d, idx) => {
+        const dx = 125 + idx * 120;
+        const dy = 1030 + (1 - c2) * 40;
+        const isWk = idx >= 5;
+        ctx.fillStyle = isWk ? '#ffe4e6' : '#eff6ff';
+        roundRect(dx, dy, 106, 205, 18);
+        ctx.fill();
+        ctx.fillStyle = isWk ? '#be123c' : '#1e3a8a';
+        ctx.font = '700 26px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(d, dx + 53, dy + 48);
+        ctx.font = '900 34px Segoe UI, sans-serif';
+        ctx.fillText(codes[idx], dx + 53, dy + 140);
+      });
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 26px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Hanya menampilkan karyawan yang terjadwal & penanda cuti.', 130, 1305 + (1 - c2) * 40);
+      ctx.restore();
+
+      drawSubtitleBar('Ajukan Cuti & cek Jadwal Shift mingguan tanpa harus tanya lagi.');
+    }
+
+    function renderScene4(localT) {
+      drawBg(22 + localT, 'rgba(16, 185, 129, 0.28)');
+      const pT = easeOutCubic(localT / 0.6);
+      ctx.save();
+      ctx.globalAlpha = pT;
+      ctx.fillStyle = '#34d399';
+      ctx.font = '800 34px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ABSENSI & MONITORING PROJECT', W / 2, 235);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px Segoe UI, sans-serif';
+      ctx.fillText('Absen & Lapor Checklist', W / 2, 305);
+      ctx.restore();
+
+      // Kartu Absensi Backup
+      const c1 = easeOutBack((localT - 0.3) / 0.65);
+      ctx.save();
+      ctx.globalAlpha = clamp01(c1);
+      ctx.fillStyle = '#ffffff';
+      roundRect(80, 385 + (1 - c1) * 40, W - 160, 340, 32);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 38px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('📍 Absensi Backup GPS', 130, 458 + (1 - c1) * 40);
+
+      ctx.fillStyle = '#16a34a';
+      roundRect(130, 495 + (1 - c1) * 40, 390, 110, 22);
+      ctx.fill();
+      ctx.fillStyle = '#2563eb';
+      roundRect(555, 495 + (1 - c1) * 40, 395, 110, 22);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 34px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('▶ ABSEN MASUK', 325, 562 + (1 - c1) * 40);
+      ctx.fillText('⏹ ABSEN PULANG', 752, 562 + (1 - c1) * 40);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 26px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Saat mesin fingerprint terkendala atau sedang tugas luar.', 130, 665 + (1 - c1) * 40);
+      ctx.restore();
+
+      // Kartu Monitoring Project Checklist
+      const c2 = easeOutBack((localT - 1.2) / 0.65);
+      ctx.save();
+      ctx.globalAlpha = clamp01(c2);
+      ctx.fillStyle = '#ffffff';
+      roundRect(80, 775 + (1 - c2) * 40, W - 160, 630, 32);
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 38px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('✅ Checklist Tugas Proyek', 130, 848 + (1 - c2) * 40);
+
+      // Animasi checklist tercentang berurutan
+      const chkItems = [
+        { txt: '1. Cek kesiapan alat & bahan', at: 1.8 },
+        { txt: '2. Pemasangan di lokasi', at: 2.8 },
+        { txt: '3. Uji coba & dokumentasi', at: 3.9 },
+        { txt: '4. Serah terima pekerjaan', at: 5.0 }
+      ];
+      let doneCnt = 0;
+      chkItems.forEach((it) => { if (localT >= it.at) doneCnt++; });
+      const pct = Math.round((doneCnt / chkItems.length) * 100);
+
+      // Progress Bar Otomatis
+      ctx.fillStyle = '#334155';
+      ctx.font = '700 26px Segoe UI, sans-serif';
+      ctx.fillText(`Progres Otomatis: ${pct}%`, 130, 905 + (1 - c2) * 40);
+      ctx.fillStyle = '#e2e8f0';
+      roundRect(130, 925 + (1 - c2) * 40, W - 260, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = pct === 100 ? '#16a34a' : '#2563eb';
+      if (pct > 0) {
+        roundRect(130, 925 + (1 - c2) * 40, ((W - 260) * pct) / 100, 26, 13);
+        ctx.fill();
+      }
+
+      chkItems.forEach((it, idx) => {
+        const iy = 985 + idx * 96 + (1 - c2) * 40;
+        const checked = localT >= it.at;
+        ctx.fillStyle = checked ? '#dcfce7' : '#f8fafc';
+        roundRect(130, iy, W - 260, 78, 16);
+        ctx.fill();
+        ctx.strokeStyle = checked ? '#22c55e' : '#cbd5e1';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = checked ? '#16a34a' : '#ffffff';
+        roundRect(154, iy + 19, 40, 40, 10);
+        ctx.fill();
+        ctx.strokeStyle = checked ? '#16a34a' : '#94a3b8';
+        ctx.stroke();
+        if (checked) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 28px Segoe UI, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('✓', 174, iy + 49);
+        }
+
+        ctx.fillStyle = checked ? '#14532d' : '#1e293b';
+        ctx.font = '700 28px Segoe UI, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(it.txt, 214, iy + 49);
+      });
+      ctx.restore();
+
+      drawSubtitleBar('Absensi Backup GPS & lapor progres proyek cukup lewat Checklist!');
+    }
+
+    function renderScene5(localT) {
+      drawBg(29 + localT, 'rgba(56, 189, 248, 0.36)');
+      const p1 = easeOutBack(localT / 0.7);
+      const p2 = easeOutCubic((localT - 0.6) / 0.8);
+
+      ctx.save();
+      ctx.translate(W / 2, 520);
+      ctx.scale(p1, p1);
+      ctx.fillStyle = '#2563eb';
+      roundRect(-115, -115, 230, 230, 56);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 132px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('M', 0, 46);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = p2;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 62px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Yuk Pasang Matador', W / 2, 765);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('di HP Sekarang!', W / 2, 845);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      roundRect(100, 935, W - 200, 260, 28);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 32px Segoe UI, sans-serif';
+      ctx.fillText('1. Buka link Matador dari grup WhatsApp', W / 2, 1005);
+      ctx.fillText('2. Masuk dengan 8 digit NIK & PIN Anda', W / 2, 1070);
+      ctx.fillText('3. Tekan 📲 Pasang di HP agar praktis', W / 2, 1135);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 28px Segoe UI, sans-serif';
+      ctx.fillText('Butuh bantuan PIN? Hubungi Supervisor Anda.', W / 2, 1300);
+      ctx.restore();
+
+      drawSubtitleBar('Praktis, rapi, & transparan. Pasang Matador di HP sekarang!');
+    }
+
+    function renderFrame(t) {
+      if (t < 6) renderScene1(t);
+      else if (t < 14) renderScene2(t - 6);
+      else if (t < 22) renderScene3(t - 14);
+      else if (t < 29) renderScene4(t - 22);
+      else renderScene5(t - 29);
+
+      scrubber.value = t.toFixed(2);
+      const sec = Math.floor(t);
+      timeNowEl.textContent = `00:${String(sec).padStart(2, '0')}`;
+
+      document.querySelectorAll('.scene-item').forEach((el) => {
+        const s = Number(el.getAttribute('data-start'));
+        const e = Number(el.getAttribute('data-end'));
+        el.classList.toggle('active', t >= s && t < e);
+      });
+    }
+
+    function loop(ts) {
+      if (!isPlaying) return;
+      if (!lastTs) lastTs = ts;
+      const dt = (ts - lastTs) / 1000;
+      lastTs = ts;
+      currentTime += dt;
+      if (currentTime >= DURATION) {
+        currentTime = DURATION;
+        renderFrame(currentTime);
+        isPlaying = false;
+        btnPlayPause.textContent = '▶ Putar';
+        playOverlay.classList.remove('hidden');
+        return;
+      }
+      renderFrame(currentTime);
+      requestAnimationFrame(loop);
+    }
+
+    function togglePlay() {
+      if (isExporting) return;
+      if (currentTime >= DURATION) currentTime = 0;
+      isPlaying = !isPlaying;
+      btnPlayPause.textContent = isPlaying ? '⏸ Jeda' : '▶ Putar';
+      playOverlay.classList.toggle('hidden', isPlaying);
+      lastTs = 0;
+      if (isPlaying) requestAnimationFrame(loop);
+    }
+
+    canvasWrap.addEventListener('click', togglePlay);
+    btnPlayPause.addEventListener('click', togglePlay);
+    btnReplay.addEventListener('click', () => {
+      if (isExporting) return;
+      currentTime = 0;
+      isPlaying = true;
+      btnPlayPause.textContent = '⏸ Jeda';
+      playOverlay.classList.add('hidden');
+      lastTs = 0;
+      requestAnimationFrame(loop);
+    });
+
+    scrubber.addEventListener('input', (e) => {
+      if (isExporting) return;
+      isPlaying = false;
+      btnPlayPause.textContent = '▶ Putar';
+      playOverlay.classList.remove('hidden');
+      currentTime = Number(e.target.value);
+      renderFrame(currentTime);
+    });
+
+    sceneListEl.innerHTML = SCENES.map((sc) => `
+      <div class="scene-item" data-start="${sc.start}" data-end="${sc.end}">
+        <div class="scene-head">
+          <span>${sc.title}</span>
+          <span>${sc.timeLabel}</span>
+        </div>
+        <div class="scene-vo">${sc.vo}</div>
+      </div>
+    `).join('');
+
+    document.querySelectorAll('.scene-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (isExporting) return;
+        currentTime = Number(el.getAttribute('data-start')) + 0.05;
+        renderFrame(currentTime);
+      });
+    });
+
+    btnExportVideo.addEventListener('click', () => {
+      if (isExporting) return;
+      if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+        exportStatus.textContent = 'Browser ini tidak mendukung perekaman langsung. Gunakan Chrome atau Edge terbaru di komputer.';
+        return;
+      }
+
+      isPlaying = false;
+      isExporting = true;
+      playOverlay.classList.add('hidden');
+      btnPlayPause.disabled = true;
+      btnReplay.disabled = true;
+      btnExportVideo.disabled = true;
+      btnExportVideo.textContent = '⏺️ Sedang Merekam Video (0%)...';
+      exportStatus.textContent = 'Jangan tutup tab ini selama 35 detik agar seluruh adegan terekam sempurna.';
+
+      const stream = canvas.captureStream(30);
+      const mimeOpts = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+      const chosenMime = mimeOpts.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: 4500000 }) : new MediaRecorder(stream);
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: chosenMime || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Sosialisasi_Matador_Karyawan.webm';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+        isExporting = false;
+        playOverlay.classList.remove('hidden');
+        btnPlayPause.disabled = false;
+        btnReplay.disabled = false;
+        btnExportVideo.disabled = false;
+        btnExportVideo.textContent = '⬇️ Rekam & Unduh Video (.webm)';
+        exportStatus.textContent = '✅ Selesai! File Sosialisasi_Matador_Karyawan.webm berhasil diunduh.';
+      };
+
+      currentTime = 0;
+      recorder.start(200);
+      const startWall = performance.now();
+
+      function recordTick(now) {
+        const elapsed = (now - startWall) / 1000;
+        currentTime = Math.min(DURATION, elapsed);
+        renderFrame(currentTime);
+        const pct = Math.min(100, Math.round((currentTime / DURATION) * 100));
+        btnExportVideo.textContent = `⏺️ Sedang Merekam Video (${pct}%)...`;
+
+        if (elapsed < DURATION) {
+          requestAnimationFrame(recordTick);
+        } else {
+          setTimeout(() => recorder.stop(), 250);
+        }
+      }
+      requestAnimationFrame(recordTick);
+    });
+
+    renderFrame(0);
+  </script>
+</body>
+</html>

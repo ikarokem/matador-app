@@ -762,7 +762,7 @@
         ${trenNormalized.length > 0 ? `
           <div class="card" style="margin:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-              <h3 style="font-size:1rem;">Tren Hari Approved (6 Bulan)</h3>
+              <h3 style="font-size:1rem;">Tren Hari Absensi (6 Bulan)</h3>
               <span class="badge badge-blue">Ijin/Cuti</span>
             </div>
             ${renderTren6BulanSvg()}

@@ -23,7 +23,7 @@ window.MatadorCuti = (() => {
     filterJenis: '',
     search: '',
     calMonth: new Date().toISOString().slice(0, 7),
-    calFilterDivisi: '',
+    calFilterJabatan: '',
     calFilterJenis: '',
     rekapBulan: '',
     rekapData: null,
@@ -306,11 +306,18 @@ window.MatadorCuti = (() => {
     const [yr, mo] = state.calMonth.split('-').map(Number);
     const daysInMonth = new Date(yr, mo, 0).getDate();
     const firstDay = new Date(yr, mo - 1, 1).getDay(); // 0=Min
-    const divisiList = [...new Set((b.teamMembers || []).map((m) => m.divisi).filter(Boolean))].sort();
+    const teamMap = {};
+    (b.teamMembers || []).forEach((m) => { teamMap[m.id] = m; });
+    const jabatanList = [...new Set([
+      ...(b.teamMembers || []).map((m) => String(m.jabatan || '').trim()),
+      ...(b.pengajuan || []).map((p) => String(p.jabatan || (teamMap[p.idKaryawan] && teamMap[p.idKaryawan].jabatan) || '').trim())
+    ].filter(Boolean))].sort();
 
     const activeLeaves = (b.pengajuan || []).filter((p) => {
       if (p.status !== 'Approved' && p.status !== 'Menunggu') return false;
-      if (state.calFilterDivisi && p.divisi !== state.calFilterDivisi) return false;
+      const m = teamMap[p.idKaryawan] || {};
+      const jab = String(p.jabatan || m.jabatan || '').trim();
+      if (state.calFilterJabatan && jab !== state.calFilterJabatan) return false;
       if (state.calFilterJenis && p.jenis !== state.calFilterJenis) return false;
       return true;
     });
@@ -343,9 +350,9 @@ window.MatadorCuti = (() => {
     return `
       <div class="toolbar">
         <input type="month" id="calMonthPick" class="form-control" style="max-width:180px;" value="${esc(state.calMonth)}">
-        <select id="calDivisi" class="form-control" style="max-width:180px;">
-          <option value="">Semua Divisi</option>
-          ${divisiList.map((dv) => `<option value="${esc(dv)}" ${state.calFilterDivisi === dv ? 'selected' : ''}>${esc(dv)}</option>`).join('')}
+        <select id="calJabatan" class="form-control" style="max-width:180px;">
+          <option value="">Semua Jabatan</option>
+          ${jabatanList.map((jb) => `<option value="${esc(jb)}" ${state.calFilterJabatan === jb ? 'selected' : ''}>${esc(jb)}</option>`).join('')}
         </select>
         <select id="calJenis" class="form-control" style="max-width:160px;">
           <option value="">Semua Jenis</option>
@@ -368,13 +375,13 @@ window.MatadorCuti = (() => {
         ${monthlyList.length === 0 ? '<p style="margin:0; color:var(--text-muted);">Tidak ada jadwal cuti/ijin di bulan ini.</p>' : `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>ID</th><th>Nama</th><th>Divisi</th><th>Jenis</th><th>Tanggal</th><th>Status</th></tr></thead>
+              <thead><tr><th>ID</th><th>Nama</th><th>Jabatan</th><th>Jenis</th><th>Tanggal</th><th>Status</th></tr></thead>
               <tbody>
                 ${monthlyList.map((p) => `
                   <tr>
                     <td><span class="id-pill">${esc(p.idKaryawan)}</span></td>
                     <td><strong>${esc(p.namaKaryawan)}</strong></td>
-                    <td>${esc(p.divisi)}</td>
+                    <td>${esc(p.jabatan || (teamMap[p.idKaryawan] && teamMap[p.idKaryawan].jabatan) || '-')}</td>
                     <td>${jenisBadge(p.jenis)}</td>
                     <td class="tabular">${esc(p.tanggalMulai)} s.d. ${esc(p.tanggalSelesai)} (${esc(p.jumlahHari)} hr)</td>
                     <td>${statusBadge(p.status)}</td>
@@ -484,8 +491,8 @@ window.MatadorCuti = (() => {
       state.calMonth = e.target.value || state.calMonth;
       render(deps);
     });
-    document.getElementById('calDivisi')?.addEventListener('change', (e) => {
-      state.calFilterDivisi = e.target.value;
+    document.getElementById('calJabatan')?.addEventListener('change', (e) => {
+      state.calFilterJabatan = e.target.value;
       render(deps);
     });
     document.getElementById('calJenis')?.addEventListener('change', (e) => {

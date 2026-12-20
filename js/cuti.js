@@ -398,6 +398,8 @@ window.MatadorCuti = (() => {
 
   function renderRekapTab(b) {
     const rawItems = (state.rekapData && state.rekapData.items) ? state.rekapData.items : [];
+    const teamMap = {};
+    (b.teamMembers || []).forEach((m) => { teamMap[m.id] = m; });
     const items = rawItems.slice().sort((a, c) =>
       String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) || String(a.id || '').localeCompare(String(c.id || ''))
     );
@@ -417,19 +419,19 @@ window.MatadorCuti = (() => {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Nama</th><th>Divisi</th><th>Jatah</th><th>Terpakai</th><th>Sisa</th>
+              <th>ID</th><th>Nama</th><th>Jabatan</th><th>Jatah</th><th>Terpakai</th><th>Sisa</th>
               <th>Cuti</th><th>Sakit</th><th>Ijin</th><th>Khusus</th><th>Total Hr</th>
               ${isSup ? '<th class="no-print">Aksi</th>' : ''}
             </tr>
           </thead>
           <tbody>
             ${items.length === 0
-              ? '<tr><td colspan="12" style="color:var(--text-muted);">Memuat data rekap saldo...</td></tr>'
+              ? '<tr><td colspan="12" style="color:var(--text-muted);">Memuat data kuota saldo...</td></tr>'
               : items.map((r) => `
                 <tr>
                   <td><span class="id-pill">${esc(r.id)}</span></td>
                   <td><strong>${esc(r.nama)}</strong></td>
-                  <td>${esc(r.divisi)}</td>
+                  <td>${esc(r.jabatan || (teamMap[r.id] && teamMap[r.id].jabatan) || '-')}</td>
                   <td class="tabular">${esc(r.jatah)}</td>
                   <td class="tabular">${esc(r.terpakai)}</td>
                   <td class="tabular"><strong style="color:${r.sisa <= 0 ? 'var(--danger)' : 'var(--success)'};">${esc(r.sisa)}</strong></td>
@@ -557,11 +559,11 @@ window.MatadorCuti = (() => {
     });
     document.getElementById('btnExportLapCsv')?.addEventListener('click', () => {
       const { rows } = getLaporanFilteredData(b);
-      if (rows.length === 0) return deps.toast('Tidak ada data laporan untuk diunduh.', 'warning');
+      if (rows.length === 0) return deps.toast('Tidak ada data rekap untuk diunduh.', 'warning');
       deps.Export.exportCsv(
-        ['ID', 'Nama', 'Jabatan', 'Divisi', 'Cuti (Hari)', 'Sakit (Hari)', 'Ijin (Hari)', 'Khusus (Hari)', 'Total Hari', 'Jumlah Pengajuan'],
-        rows.map((r) => [r.id, r.nama, r.jabatan, r.divisi, r.Cuti, r.Sakit, r.Ijin, r.Khusus, r.totalHari, r.totalCount]),
-        `Laporan_Ijin_Cuti_Matador_${state.lapDari || 'semua'}_${state.lapSampai || 'terbaru'}.csv`
+        ['ID', 'Nama', 'Jabatan', 'Cuti (Hari)', 'Sakit (Hari)', 'Ijin (Hari)', 'Khusus (Hari)', 'Total Hari', 'Jumlah Pengajuan'],
+        rows.map((r) => [r.id, r.nama, r.jabatan, r.Cuti, r.Sakit, r.Ijin, r.Khusus, r.totalHari, r.totalCount]),
+        `Rekap_Ijin_Cuti_Matador_${state.lapDari || 'semua'}_${state.lapSampai || 'terbaru'}.csv`
       );
     });
     document.getElementById('btnPrintLap')?.addEventListener('click', () => window.print());
@@ -860,10 +862,6 @@ window.MatadorCuti = (() => {
 
   function renderLaporanTab(b) {
     const members = b.teamMembers || [];
-    const divSet = [...new Set([
-      ...members.map((m) => m.divisi),
-      ...(b.pengajuan || []).map((p) => p.divisi)
-    ].filter(Boolean))].sort();
     const jabSet = [...new Set([
       ...members.map((m) => m.jabatan),
       ...(b.pengajuan || []).map((p) => p.jabatan)
@@ -882,10 +880,6 @@ window.MatadorCuti = (() => {
           <option value="Menunggu" ${state.lapStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
           <option value="Ditolak" ${state.lapStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
           <option value="Dibatalkan" ${state.lapStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
-        </select>
-        <select id="lapDivisi" class="form-control" style="max-width:160px;">
-          <option value="">Semua Divisi</option>
-          ${divSet.map((d) => `<option value="${esc(d)}" ${state.lapDivisi === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
         </select>
         <select id="lapJabatan" class="form-control" style="max-width:160px;">
           <option value="">Semua Jabatan</option>
@@ -923,20 +917,19 @@ window.MatadorCuti = (() => {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Nama</th><th>Jabatan</th><th>Divisi</th>
+              <th>ID</th><th>Nama</th><th>Jabatan</th>
               <th>Cuti</th><th>Sakit</th><th>Ijin</th><th>Khusus</th><th>Total Hr</th><th>Pengajuan</th>
             </tr>
           </thead>
           <tbody>
             ${rows.length === 0
-              ? '<tr><td colspan="10" style="color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>'
+              ? '<tr><td colspan="9" style="color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>'
               : `
                 ${rows.map((r) => `
                   <tr>
                     <td><span class="id-pill">${esc(r.id)}</span></td>
                     <td><strong>${esc(r.nama)}</strong></td>
                     <td>${esc(r.jabatan)}</td>
-                    <td>${esc(r.divisi)}</td>
                     <td class="tabular" style="color:#2563eb; font-weight:700;">${esc(r.Cuti)}</td>
                     <td class="tabular" style="color:#ef4444; font-weight:700;">${esc(r.Sakit)}</td>
                     <td class="tabular" style="color:#d97706; font-weight:700;">${esc(r.Ijin)}</td>
@@ -946,7 +939,7 @@ window.MatadorCuti = (() => {
                   </tr>
                 `).join('')}
                 <tr style="background:var(--bg-subtle); font-weight:800;">
-                  <td colspan="4">TOTAL SESUAI FILTER (${esc(rows.length)} karyawan)</td>
+                  <td colspan="3">TOTAL SESUAI FILTER (${esc(rows.length)} karyawan)</td>
                   <td class="tabular" style="color:#2563eb;">${esc(summary.Cuti.hari)}</td>
                   <td class="tabular" style="color:#ef4444;">${esc(summary.Sakit.hari)}</td>
                   <td class="tabular" style="color:#d97706;">${esc(summary.Ijin.hari)}</td>

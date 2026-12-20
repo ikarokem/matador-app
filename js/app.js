@@ -129,7 +129,7 @@
   function getNavItems() {
     const cfg = window.MatadorConfig;
     const items = [
-      { hash: '#/portal', label: 'Portal', icon: 'home', show: true },
+      { hash: '#/portal', label: 'Home', icon: 'home', show: true },
       { hash: '#/cuti', label: 'Ijin/Cuti', icon: 'calendar', show: Boolean(Auth.getAppRole('ijin-cuti')) && cfg.isAppConfigured('ijin-cuti') },
       { hash: '#/absensi', label: 'Absensi', icon: 'map-pin', show: Boolean(Auth.getAppRole('absensi-backup')) && cfg.isAppConfigured('absensi-backup') },
       { hash: '#/shift', label: 'Shift', icon: 'clock', show: Boolean(Auth.getAppRole('jadwal-shift')) && cfg.isAppConfigured('jadwal-shift') },
@@ -954,7 +954,7 @@
         }
         state.summary = res.data.summary;
         if (state.route === '#/portal') renderPortal();
-        if (showToast) toast('Portal berhasil disegarkan.', 'success');
+        if (showToast) toast('Halaman Home berhasil disegarkan.', 'success');
       }
     } catch (err) {
       if (showToast) toast(err.message, 'danger');

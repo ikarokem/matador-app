@@ -125,8 +125,8 @@ window.MatadorCuti = (() => {
         <button type="button" class="tab-btn ${state.tab === 'pengajuan' ? 'active' : ''}" data-cuti-tab="pengajuan">Pengajuan</button>
         ${canSeeTeam ? `
           <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
-          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Rekap</button>
-          <button type="button" class="tab-btn ${state.tab === 'laporan' ? 'active' : ''}" data-cuti-tab="laporan">Laporan</button>
+          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Kuota</button>
+          <button type="button" class="tab-btn ${state.tab === 'laporan' ? 'active' : ''}" data-cuti-tab="laporan">Rekap</button>
         ` : ''}
       </div>
     `;

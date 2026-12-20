@@ -17,7 +17,7 @@ window.MatadorCuti = (() => {
 
   const state = {
     userId: '',
-    tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap'
+    tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap' | 'laporan'
     bootstrap: null,
     filterStatus: 'Menunggu',
     filterJenis: '',
@@ -26,7 +26,13 @@ window.MatadorCuti = (() => {
     calFilterDivisi: '',
     calFilterJenis: '',
     rekapBulan: '',
-    rekapData: null
+    rekapData: null,
+    lapDari: '',
+    lapSampai: '',
+    lapStatus: 'Approved',
+    lapDivisi: '',
+    lapJabatan: '',
+    lapSearch: ''
   };
 
   function statusBadge(status) {
@@ -120,6 +126,7 @@ window.MatadorCuti = (() => {
         ${canSeeTeam ? `
           <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
           <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Rekap</button>
+          <button type="button" class="tab-btn ${state.tab === 'laporan' ? 'active' : ''}" data-cuti-tab="laporan">Laporan</button>
         ` : ''}
       </div>
     `;
@@ -129,6 +136,8 @@ window.MatadorCuti = (() => {
       tabBody = renderKalenderTab(b);
     } else if (state.tab === 'rekap' && canSeeTeam) {
       tabBody = renderRekapTab(b);
+    } else if (state.tab === 'laporan' && canSeeTeam) {
+      tabBody = renderLaporanTab(b, formatTanggalId);
     } else {
       tabBody = renderPengajuanTab(b, role, formatTanggalId);
     }
@@ -186,61 +195,63 @@ window.MatadorCuti = (() => {
       return true;
     });
 
-    const listHtml = filtered.length === 0
-      ? `<div class="card"><p style="margin:0; color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</p></div>`
+    const tableRowsHtml = filtered.length === 0
+      ? `<tr><td colspan="9" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
       : filtered.map((p) => {
         const user = window.MatadorAuth.getUser() || {};
         const canCancelPending = p.status === 'Menunggu' && (isSup || p.idKaryawan === user.id || p.diajukanOleh === user.id);
         const canCancelApproved = p.status === 'Approved' && isSup;
         const onBehalf = p.diajukanOleh && p.diajukanOleh !== p.idKaryawan;
+        const tglText = p.tanggalMulai === p.tanggalSelesai
+          ? formatTanggalId(p.tanggalMulai)
+          : `${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}`;
+
+        const extraNotes = [
+          onBehalf ? `Diajukan oleh: ${esc(p.namaPengaju)}` : '',
+          p.peringatanSaldo && isSup ? `⚠️ Melebihi saldo (${esc(p.sisaSaldoSaatIni)} hr)` : '',
+          p.peringatanBentrok && p.peringatanBentrok.bentrok && isSup ? `⚠️ Bentrok tim (${esc(p.peringatanBentrok.daftarLain.join(', '))})` : '',
+          p.catatan ? `Catatan: ${esc(p.catatan)}` : ''
+        ].filter(Boolean);
 
         return `
-          <div class="card" style="margin-bottom:12px;">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-              <div>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <strong>${esc(p.namaKaryawan)}</strong>
-                  <span class="id-pill">${esc(p.idKaryawan)}</span>
-                  ${jenisBadge(p.jenis)}
-                  ${statusBadge(p.status)}
-                </div>
-                <div style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">
-                  ${esc(p.divisi)} · <span class="tabular" style="font-weight:600; color:var(--text-main);">${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}</span> (${esc(p.jumlahHari)} hari)
-                </div>
-              </div>
-            </div>
-
-            <p style="margin:10px 0 8px; font-size:0.9rem;">${esc(p.alasan)}</p>
-
-            ${onBehalf ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:6px;">Diajukan atas nama oleh: <strong>${esc(p.namaPengaju)}</strong> (${esc(p.diajukanOleh)})</div>` : ''}
-
-            ${p.peringatanSaldo && isSup ? `
-              <div class="alert alert-warning" style="margin-bottom:8px; padding:8px 12px;">
-                ⚠️ <strong>Peringatan Saldo:</strong> Pengajuan Cuti (${esc(p.jumlahHari)} hari) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hari).
-              </div>
-            ` : ''}
-
-            ${p.peringatanBentrok && p.peringatanBentrok.bentrok && isSup ? `
-              <div class="alert alert-warning" style="margin-bottom:8px; padding:8px 12px;">
-                ⚠️ <strong>Bentrok Tim:</strong> Sudah ada ${esc(p.peringatanBentrok.jumlahLain)} anggota tim lain pada tanggal ini (${esc(p.peringatanBentrok.daftarLain.join(', '))}).
-              </div>
-            ` : ''}
-
-            ${p.catatan ? `<div style="font-size:0.84rem; background:var(--bg-subtle); padding:8px 10px; border-radius:8px; margin-bottom:8px;"><strong>Catatan Supervisor:</strong> ${esc(p.catatan)}</div>` : ''}
-
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px;">
-              <div>
-                ${p.lampiran ? `<a href="${esc(p.lampiran)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">📎 Lihat Lampiran</a>` : ''}
-              </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses Persetujuan</button>` : ''}
+          <tr>
+            <td><span class="id-pill">${esc(p.idKaryawan)}</span></td>
+            <td><strong>${esc(p.namaKaryawan)}</strong></td>
+            <td>${esc(p.divisi || '-')}</td>
+            <td>${jenisBadge(p.jenis)}</td>
+            <td class="tabular" style="white-space:nowrap;">${tglText}</td>
+            <td class="tabular"><strong>${esc(p.jumlahHari)} hr</strong></td>
+            <td style="min-width:170px;">
+              <div>${esc(p.alasan || '-')}</div>
+              ${extraNotes.length > 0 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:3px;">${extraNotes.join(' · ')}</div>` : ''}
+              ${p.lampiran ? `<div style="margin-top:4px;"><a href="${esc(p.lampiran)}" target="_blank" rel="noopener" style="font-size:0.78rem; font-weight:700; color:var(--blue-primary);">📎 Lihat Lampiran</a></div>` : ''}
+            </td>
+            <td>${statusBadge(p.status)}</td>
+            <td class="no-print" style="white-space:nowrap;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses</button>` : ''}
                 ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
-                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan & Kembalikan Saldo</button>` : ''}
+                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan Saldo</button>` : ''}
               </div>
-            </div>
-          </div>
+            </td>
+          </tr>
         `;
       }).join('');
+
+    const listHtml = `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Nama</th><th>Divisi</th><th>Jenis</th><th>Tanggal</th><th>Durasi</th><th>Alasan</th><th>Status</th><th class="no-print">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRowsHtml}
+          </tbody>
+        </table>
+      </div>
+    `;
 
     return `
       <div class="grid-stats" style="grid-template-columns:repeat(3, 1fr);">
@@ -513,6 +524,39 @@ window.MatadorCuti = (() => {
         if (item) showRekapDetailModal(deps, item, jenis, b);
       });
     });
+
+    let lapTimer;
+    document.getElementById('lapSearch')?.addEventListener('input', (e) => {
+      clearTimeout(lapTimer);
+      lapTimer = setTimeout(() => {
+        state.lapSearch = e.target.value.trim().toLowerCase();
+        render(deps);
+      }, 250);
+    });
+    document.getElementById('lapDari')?.addEventListener('change', (e) => { state.lapDari = e.target.value; render(deps); });
+    document.getElementById('lapSampai')?.addEventListener('change', (e) => { state.lapSampai = e.target.value; render(deps); });
+    document.getElementById('lapStatus')?.addEventListener('change', (e) => { state.lapStatus = e.target.value; render(deps); });
+    document.getElementById('lapDivisi')?.addEventListener('change', (e) => { state.lapDivisi = e.target.value; render(deps); });
+    document.getElementById('lapJabatan')?.addEventListener('change', (e) => { state.lapJabatan = e.target.value; render(deps); });
+    document.getElementById('btnResetLap')?.addEventListener('click', () => {
+      state.lapDari = '';
+      state.lapSampai = '';
+      state.lapStatus = 'Approved';
+      state.lapDivisi = '';
+      state.lapJabatan = '';
+      state.lapSearch = '';
+      render(deps);
+    });
+    document.getElementById('btnExportLapCsv')?.addEventListener('click', () => {
+      const { rows } = getLaporanFilteredData(b);
+      if (rows.length === 0) return deps.toast('Tidak ada data laporan untuk diunduh.', 'warning');
+      deps.Export.exportCsv(
+        ['ID', 'Nama', 'Jabatan', 'Divisi', 'Cuti (Hari)', 'Sakit (Hari)', 'Ijin (Hari)', 'Khusus (Hari)', 'Total Hari', 'Jumlah Pengajuan'],
+        rows.map((r) => [r.id, r.nama, r.jabatan, r.divisi, r.Cuti, r.Sakit, r.Ijin, r.Khusus, r.totalHari, r.totalCount]),
+        `Laporan_Ijin_Cuti_Matador_${state.lapDari || 'semua'}_${state.lapSampai || 'terbaru'}.csv`
+      );
+    });
+    document.getElementById('btnPrintLap')?.addEventListener('click', () => window.print());
   }
 
   function showAjukanModal(deps, b) {
@@ -738,6 +782,173 @@ window.MatadorCuti = (() => {
     } catch (err) {
       deps.toast(err.message, 'danger');
     }
+  }
+
+  function getLaporanFilteredData(b) {
+    const teamMap = {};
+    (b.teamMembers || []).forEach((m) => { teamMap[m.id] = m; });
+
+    const matched = (b.pengajuan || []).filter((p) => {
+      if (state.lapStatus && p.status !== state.lapStatus) return false;
+      if (state.lapDari && String(p.tanggalSelesai || p.tanggalMulai || '') < state.lapDari) return false;
+      if (state.lapSampai && String(p.tanggalMulai || '') > state.lapSampai) return false;
+      const m = teamMap[p.idKaryawan] || {};
+      const jab = String(p.jabatan || m.jabatan || '').trim();
+      const div = String(p.divisi || m.divisi || '').trim();
+      if (state.lapDivisi && div !== state.lapDivisi) return false;
+      if (state.lapJabatan && jab !== state.lapJabatan) return false;
+      if (state.lapSearch) {
+        const hay = `${p.idKaryawan} ${p.namaKaryawan} ${jab} ${div}`.toLowerCase();
+        if (!hay.includes(state.lapSearch)) return false;
+      }
+      return true;
+    });
+
+    const summary = {
+      Cuti: { hari: 0, count: 0 },
+      Sakit: { hari: 0, count: 0 },
+      Ijin: { hari: 0, count: 0 },
+      Khusus: { hari: 0, count: 0 },
+      totalHari: 0,
+      totalCount: 0
+    };
+    const perKarMap = {};
+
+    matched.forEach((p) => {
+      const h = Number(p.jumlahHari || 0);
+      if (summary[p.jenis]) {
+        summary[p.jenis].hari += h;
+        summary[p.jenis].count += 1;
+      }
+      summary.totalHari += h;
+      summary.totalCount += 1;
+
+      if (!perKarMap[p.idKaryawan]) {
+        const m = teamMap[p.idKaryawan] || {};
+        perKarMap[p.idKaryawan] = {
+          id: p.idKaryawan,
+          nama: p.namaKaryawan || m.nama || p.idKaryawan,
+          jabatan: p.jabatan || m.jabatan || '-',
+          divisi: p.divisi || m.divisi || '-',
+          Cuti: 0,
+          Sakit: 0,
+          Ijin: 0,
+          Khusus: 0,
+          totalHari: 0,
+          totalCount: 0
+        };
+      }
+      const row = perKarMap[p.idKaryawan];
+      if (row[p.jenis] !== undefined) row[p.jenis] += h;
+      row.totalHari += h;
+      row.totalCount += 1;
+    });
+
+    const rows = Object.values(perKarMap).sort((a, c) => c.totalHari - a.totalHari || a.nama.localeCompare(c.nama));
+    return { summary, rows, matchedCount: matched.length };
+  }
+
+  function renderLaporanTab(b) {
+    const members = b.teamMembers || [];
+    const divSet = [...new Set([
+      ...members.map((m) => m.divisi),
+      ...(b.pengajuan || []).map((p) => p.divisi)
+    ].filter(Boolean))].sort();
+    const jabSet = [...new Set([
+      ...members.map((m) => m.jabatan),
+      ...(b.pengajuan || []).map((p) => p.jabatan)
+    ].filter(Boolean))].sort();
+
+    const { summary, rows } = getLaporanFilteredData(b);
+
+    return `
+      <div class="toolbar no-print" style="gap:8px;">
+        <input type="search" id="lapSearch" class="form-control search-box" placeholder="Cari ID atau nama karyawan..." value="${esc(state.lapSearch)}" style="min-width:170px;">
+        <input type="date" id="lapDari" class="form-control" value="${esc(state.lapDari)}" title="Dari Tanggal" style="max-width:155px;">
+        <input type="date" id="lapSampai" class="form-control" value="${esc(state.lapSampai)}" title="Sampai Tanggal" style="max-width:155px;">
+        <select id="lapStatus" class="form-control" style="max-width:155px;">
+          <option value="" ${state.lapStatus === '' ? 'selected' : ''}>Semua Status</option>
+          <option value="Approved" ${state.lapStatus === 'Approved' ? 'selected' : ''}>Approved</option>
+          <option value="Menunggu" ${state.lapStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
+          <option value="Ditolak" ${state.lapStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
+          <option value="Dibatalkan" ${state.lapStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
+        </select>
+        <select id="lapDivisi" class="form-control" style="max-width:160px;">
+          <option value="">Semua Divisi</option>
+          ${divSet.map((d) => `<option value="${esc(d)}" ${state.lapDivisi === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+        </select>
+        <select id="lapJabatan" class="form-control" style="max-width:160px;">
+          <option value="">Semua Jabatan</option>
+          ${jabSet.map((j) => `<option value="${esc(j)}" ${state.lapJabatan === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnResetLap">Reset</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnExportLapCsv">⬇️ CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnPrintLap">🖨️ PDF</button>
+      </div>
+
+      <div class="grid-stats" style="margin-bottom:16px;">
+        <div class="stat-card" style="border-top:3px solid #2563eb;">
+          <div class="stat-label">Cuti</div>
+          <div class="stat-value tabular" style="color:#2563eb;">${esc(summary.Cuti.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
+          <div class="stat-sub">${esc(summary.Cuti.count)} pengajuan</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid #ef4444;">
+          <div class="stat-label">Sakit</div>
+          <div class="stat-value tabular" style="color:#ef4444;">${esc(summary.Sakit.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
+          <div class="stat-sub">${esc(summary.Sakit.count)} pengajuan</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid #f59e0b;">
+          <div class="stat-label">Ijin</div>
+          <div class="stat-value tabular" style="color:#d97706;">${esc(summary.Ijin.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
+          <div class="stat-sub">${esc(summary.Ijin.count)} pengajuan</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid #7c3aed;">
+          <div class="stat-label">Khusus</div>
+          <div class="stat-value tabular" style="color:#7c3aed;">${esc(summary.Khusus.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
+          <div class="stat-sub">${esc(summary.Khusus.count)} pengajuan</div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Nama</th><th>Jabatan</th><th>Divisi</th>
+              <th>Cuti</th><th>Sakit</th><th>Ijin</th><th>Khusus</th><th>Total Hr</th><th>Pengajuan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.length === 0
+              ? '<tr><td colspan="10" style="color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>'
+              : `
+                ${rows.map((r) => `
+                  <tr>
+                    <td><span class="id-pill">${esc(r.id)}</span></td>
+                    <td><strong>${esc(r.nama)}</strong></td>
+                    <td>${esc(r.jabatan)}</td>
+                    <td>${esc(r.divisi)}</td>
+                    <td class="tabular" style="color:#2563eb; font-weight:700;">${esc(r.Cuti)}</td>
+                    <td class="tabular" style="color:#ef4444; font-weight:700;">${esc(r.Sakit)}</td>
+                    <td class="tabular" style="color:#d97706; font-weight:700;">${esc(r.Ijin)}</td>
+                    <td class="tabular" style="color:#7c3aed; font-weight:700;">${esc(r.Khusus)}</td>
+                    <td class="tabular"><strong>${esc(r.totalHari)}</strong></td>
+                    <td class="tabular">${esc(r.totalCount)}</td>
+                  </tr>
+                `).join('')}
+                <tr style="background:var(--bg-subtle); font-weight:800;">
+                  <td colspan="4">TOTAL SESUAI FILTER (${esc(rows.length)} karyawan)</td>
+                  <td class="tabular" style="color:#2563eb;">${esc(summary.Cuti.hari)}</td>
+                  <td class="tabular" style="color:#ef4444;">${esc(summary.Sakit.hari)}</td>
+                  <td class="tabular" style="color:#d97706;">${esc(summary.Ijin.hari)}</td>
+                  <td class="tabular" style="color:#7c3aed;">${esc(summary.Khusus.hari)}</td>
+                  <td class="tabular">${esc(summary.totalHari)}</td>
+                  <td class="tabular">${esc(summary.totalCount)}</td>
+                </tr>
+              `}
+          </tbody>
+        </table>
+      </div>
+    `;
   }
 
   function showRekapDetailModal(deps, r, jenis, b) {

@@ -684,28 +684,95 @@
     ` : '';
 
     const trenCuti = (s.trenCutiBulanan && s.trenCutiBulanan.length > 0) ? s.trenCutiBulanan : [];
-    const maxTren = Math.max(1, ...trenCuti.map((t) => t.jumlah || 0));
+    const trenSeries = [
+      { key: 'cuti', label: 'Cuti', color: '#2563eb' },
+      { key: 'sakit', label: 'Sakit', color: '#ef4444' },
+      { key: 'ijin', label: 'Ijin', color: '#f59e0b' },
+      { key: 'khusus', label: 'Khusus', color: '#7c3aed' }
+    ];
+    const trenNormalized = trenCuti.map((t) => {
+      const hasBreakdown = t.cuti !== undefined || t.sakit !== undefined || t.ijin !== undefined || t.khusus !== undefined;
+      return {
+        label: t.label,
+        cuti: Number(hasBreakdown ? (t.cuti || 0) : (t.jumlah || 0)),
+        sakit: Number(t.sakit || 0),
+        ijin: Number(t.ijin || 0),
+        khusus: Number(t.khusus || 0)
+      };
+    });
+    const maxTrenVal = Math.max(1, ...trenNormalized.flatMap((t) => [t.cuti, t.sakit, t.ijin, t.khusus]));
+    const trenTotals = trenSeries.reduce((acc, sr) => {
+      acc[sr.key] = trenNormalized.reduce((sum, t) => sum + (t[sr.key] || 0), 0);
+      return acc;
+    }, {});
+
+    function renderTren6BulanSvg() {
+      const svgW = 540;
+      const svgH = 195;
+      const left = 22;
+      const right = 528;
+      const top = 26;
+      const bottom = 162;
+      const plotW = right - left;
+      const plotH = bottom - top;
+      const groupW = plotW / Math.max(1, trenNormalized.length);
+      const barW = 14;
+      const barGap = 3;
+      const groupBarsW = trenSeries.length * barW + (trenSeries.length - 1) * barGap;
+
+      let grid = '';
+      for (let i = 0; i <= 4; i++) {
+        const y = bottom - (plotH * i) / 4;
+        grid += `<line x1="${left}" y1="${y.toFixed(1)}" x2="${right}" y2="${y.toFixed(1)}" stroke="var(--border-color)" stroke-width="1" />`;
+      }
+
+      let bars = '';
+      trenNormalized.forEach((m, idx) => {
+        const gx = left + idx * groupW + (groupW - groupBarsW) / 2;
+        const gCenter = left + idx * groupW + groupW / 2;
+
+        trenSeries.forEach((sr, sIdx) => {
+          const val = m[sr.key] || 0;
+          const h = val > 0 ? Math.max(5, (val / maxTrenVal) * plotH) : 2;
+          const bx = gx + sIdx * (barW + barGap);
+          const by = bottom - h;
+          const cx = bx + barW / 2;
+          bars += `
+            <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="3" fill="${sr.color}" opacity="${val > 0 ? '1' : '0.22'}">
+              <title>${esc(m.label)} · ${esc(sr.label)}: ${esc(val)} hari</title>
+            </rect>
+            ${val > 0 ? `<text x="${cx.toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="800">${esc(val)}</text>` : ''}
+          `;
+        });
+        bars += `<text x="${gCenter.toFixed(1)}" y="${(bottom + 18).toFixed(1)}" text-anchor="middle" fill="var(--text-muted)" font-size="11.5" font-weight="700">${esc(m.label)}</text>`;
+      });
+
+      return `
+        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; height:auto; display:block; color:var(--text-main);">
+          ${grid}
+          ${bars}
+        </svg>
+      `;
+    }
+
     const proyekRingkas = (s.proyekRingkas && s.proyekRingkas.length > 0) ? s.proyekRingkas : [];
 
-    const trenChartHtml = (Auth.isSupervisor() || roleLabel === 'Leader') && (trenCuti.length > 0 || proyekRingkas.length > 0) ? `
+    const trenChartHtml = (Auth.isSupervisor() || roleLabel === 'Leader') && (trenNormalized.length > 0 || proyekRingkas.length > 0) ? `
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; margin-bottom:18px;">
-        ${trenCuti.length > 0 ? `
+        ${trenNormalized.length > 0 ? `
           <div class="card" style="margin:0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-              <h3 style="font-size:1rem;">Tren Hari Cuti Approved (6 Bulan)</h3>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+              <h3 style="font-size:1rem;">Tren Hari Approved (6 Bulan)</h3>
               <span class="badge badge-blue">Ijin/Cuti</span>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(${trenCuti.length}, 1fr); gap:10px; align-items:end; height:120px; padding-top:18px;">
-              ${trenCuti.map((t) => {
-                const pct = Math.max(6, Math.round(((t.jumlah || 0) / maxTren) * 100));
-                return `
-                  <div style="display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; gap:4px;">
-                    <span class="tabular" style="font-size:0.75rem; font-weight:700; color:var(--text-muted);">${esc(t.jumlah)}</span>
-                    <div style="width:100%; max-width:44px; height:${pct}%; background:var(--blue-primary); border-radius:6px 6px 2px 2px;"></div>
-                    <span style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">${esc(t.label)}</span>
-                  </div>
-                `;
-              }).join('')}
+            ${renderTren6BulanSvg()}
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px 14px; margin-top:6px; font-size:0.78rem;">
+              ${trenSeries.map((sr) => `
+                <span style="display:inline-flex; align-items:center; gap:5px;">
+                  <span style="width:10px; height:10px; border-radius:2px; background:${sr.color}; display:inline-block;"></span>
+                  <span>${esc(sr.label)}: <strong class="tabular">${esc(trenTotals[sr.key] || 0)}</strong> hr</span>
+                </span>
+              `).join('')}
             </div>
           </div>
         ` : ''}

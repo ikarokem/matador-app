@@ -566,6 +566,18 @@ table {
   font-size: 0.88rem;
 }
 
+.sticky-col-right {
+  position: sticky;
+  right: 0;
+  background: var(--bg-surface);
+  box-shadow: -4px 0 10px rgba(15, 23, 42, 0.06);
+  z-index: 2;
+}
+
+th.sticky-col-right {
+  background: var(--bg-subtle);
+}
+
 th, td {
   padding: 11px 12px;
   text-align: left;

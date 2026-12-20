@@ -196,7 +196,7 @@ window.MatadorCuti = (() => {
     });
 
     const tableRowsHtml = filtered.length === 0
-      ? `<tr><td colspan="9" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
+      ? `<tr><td colspan="6" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
       : filtered.map((p) => {
         const user = window.MatadorAuth.getUser() || {};
         const canCancelPending = p.status === 'Menunggu' && (isSup || p.idKaryawan === user.id || p.diajukanOleh === user.id);
@@ -215,23 +215,28 @@ window.MatadorCuti = (() => {
 
         return `
           <tr>
-            <td><span class="id-pill">${esc(p.idKaryawan)}</span></td>
-            <td><strong>${esc(p.namaKaryawan)}</strong></td>
-            <td>${esc(p.divisi || '-')}</td>
+            <td>
+              <strong>${esc(p.namaKaryawan)}</strong>
+              <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
+                <span class="id-pill">${esc(p.idKaryawan)}</span> · ${esc(p.divisi || '-')}
+              </div>
+            </td>
             <td>${jenisBadge(p.jenis)}</td>
-            <td class="tabular" style="white-space:nowrap;">${tglText}</td>
-            <td class="tabular"><strong>${esc(p.jumlahHari)} hr</strong></td>
-            <td style="min-width:170px;">
+            <td class="tabular">
+              <div>${tglText}</div>
+              <div style="font-size:0.76rem; color:var(--text-muted);"><strong>${esc(p.jumlahHari)} hari</strong></div>
+            </td>
+            <td style="max-width:240px;">
               <div>${esc(p.alasan || '-')}</div>
-              ${extraNotes.length > 0 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:3px;">${extraNotes.join(' · ')}</div>` : ''}
-              ${p.lampiran ? `<div style="margin-top:4px;"><a href="${esc(p.lampiran)}" target="_blank" rel="noopener" style="font-size:0.78rem; font-weight:700; color:var(--blue-primary);">📎 Lihat Lampiran</a></div>` : ''}
+              ${extraNotes.length > 0 ? `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:3px;">${extraNotes.join(' · ')}</div>` : ''}
+              ${p.lampiran ? `<div style="margin-top:4px;"><a href="${esc(p.lampiran)}" target="_blank" rel="noopener" style="font-size:0.76rem; font-weight:700; color:var(--blue-primary);">📎 Lampiran</a></div>` : ''}
             </td>
             <td>${statusBadge(p.status)}</td>
-            <td class="no-print" style="white-space:nowrap;">
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <td class="no-print sticky-col-right" style="white-space:nowrap;">
+              <div style="display:flex; gap:6px; flex-wrap:nowrap;">
                 ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses</button>` : ''}
                 ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
-                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan Saldo</button>` : ''}
+                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan</button>` : ''}
               </div>
             </td>
           </tr>
@@ -240,10 +245,10 @@ window.MatadorCuti = (() => {
 
     const listHtml = `
       <div class="table-wrap">
-        <table>
+        <table class="table-compact-cuti">
           <thead>
             <tr>
-              <th>ID</th><th>Nama</th><th>Divisi</th><th>Jenis</th><th>Tanggal</th><th>Durasi</th><th>Alasan</th><th>Status</th><th class="no-print">Aksi</th>
+              <th>Karyawan</th><th>Jenis</th><th>Tanggal</th><th>Alasan</th><th>Status</th><th class="no-print sticky-col-right">Aksi</th>
             </tr>
           </thead>
           <tbody>

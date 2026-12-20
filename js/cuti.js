@@ -397,7 +397,10 @@ window.MatadorCuti = (() => {
   }
 
   function renderRekapTab(b) {
-    const items = (state.rekapData && state.rekapData.items) ? state.rekapData.items : [];
+    const rawItems = (state.rekapData && state.rekapData.items) ? state.rekapData.items : [];
+    const items = rawItems.slice().sort((a, c) =>
+      String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) || String(a.id || '').localeCompare(String(c.id || ''))
+    );
     const isSup = b.role === 'Supervisor';
 
     return `
@@ -849,7 +852,9 @@ window.MatadorCuti = (() => {
       row.totalCount += 1;
     });
 
-    const rows = Object.values(perKarMap).sort((a, c) => c.totalHari - a.totalHari || a.nama.localeCompare(c.nama));
+    const rows = Object.values(perKarMap).sort((a, c) =>
+      String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) || String(a.id || '').localeCompare(String(c.id || ''))
+    );
     return { summary, rows, matchedCount: matched.length };
   }
 

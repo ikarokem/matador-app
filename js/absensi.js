@@ -255,6 +255,14 @@ window.MatadorAbsensi = (() => {
     return `<span class="badge badge-danger">${esc(s)}</span>`;
   }
 
+  function compareByNamaThenTanggal(a, b) {
+    const na = String(a.nama === '-' ? a.idKaryawan : (a.nama || a.idKaryawan || ''));
+    const nb = String(b.nama === '-' ? b.idKaryawan : (b.nama || b.idKaryawan || ''));
+    return na.localeCompare(nb, 'id', { sensitivity: 'base' })
+      || String(a.idKaryawan || '').localeCompare(String(b.idKaryawan || ''))
+      || String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
+  }
+
   function enrichConvertedRows(rows, d) {
     const manualMap = {};
     (d.manualList || []).forEach((m) => {
@@ -270,56 +278,165 @@ window.MatadorAbsensi = (() => {
     });
     const hasKarMaster = (d.karyawanList || []).length > 0;
 
-    return (rows || []).map((r) => {
+    const dates = (rows || []).map((r) => r.tanggal).filter(Boolean).sort();
+    const minDate = dates[0] || '';
+    const maxDate = dates[dates.length - 1] || '';
+
+    const combinedMap = {};
+    (rows || []).forEach((r) => {
       const key = `${r.tanggal}::${r.idKaryawan}`;
-      const kar = karMap[r.idKaryawan];
-      const manual = manualMap[key];
+      combinedMap[key] = {
+        tanggal: r.tanggal,
+        idKaryawan: r.idKaryawan,
+        rawNama: r.nama || '',
+        hasFp: true,
+        fpMasuk: r.jamMasuk || '',
+        fpPulang: r.jamPulang || '',
+        statusScan: r.statusScan || 'Lengkap'
+      };
+    });
+
+    if (minDate && maxDate) {
+      (d.manualList || []).forEach((m) => {
+        if (!m.tanggal || m.tanggal < minDate || m.tanggal > maxDate) return;
+        const key = `${m.tanggal}::${m.idKaryawan}`;
+        if (!combinedMap[key]) {
+          combinedMap[key] = {
+            tanggal: m.tanggal,
+            idKaryawan: m.idKaryawan,
+            rawNama: m.namaKaryawan || '',
+            hasFp: false,
+            fpMasuk: '',
+            fpPulang: '',
+            statusScan: 'Hanya Manual'
+          };
+        }
+        combinedMap[key].manual = m;
+      });
+    }
+
+    return Object.values(combinedMap).map((item) => {
+      const key = `${item.tanggal}::${item.idKaryawan}`;
+      const kar = karMap[item.idKaryawan];
+      const manual = item.manual || manualMap[key] || null;
       const alreadyFp = fpDoneMap[key];
-      const nama = (kar && kar.nama) || r.nama || '-';
+      const nama = (kar && kar.nama) || item.rawNama || (manual && manual.namaKaryawan) || '-';
+
+      const manualMasuk = manual ? (manual.jamMasuk || '') : '';
+      const manualPulang = manual ? (manual.jamPulang || '') : '';
+      const manualAlasan = manual ? (manual.alasan || '') : '';
 
       let matchStatus = 'ok';
       let matchLabel = 'Siap / Lengkap';
       let badgeCls = 'badge-success';
 
-      if (hasKarMaster && !kar) {
+      if (hasKarMaster && !kar && item.hasFp) {
         matchStatus = 'unknown';
         matchLabel = 'NIK belum terdaftar di Matador';
         badgeCls = 'badge-danger';
-      } else if (manual) {
-        if ((!r.jamMasuk && manual.jamMasuk) || (!r.jamPulang && manual.jamPulang)) {
+      } else if (!item.hasFp && manual) {
+        matchStatus = 'manual_only';
+        matchLabel = `Hadir via Absen Manual (${manualAlasan || 'manual'})`;
+        badgeCls = 'badge-manual';
+      } else if (item.hasFp && manual) {
+        if ((!item.fpMasuk && manualMasuk) || (!item.fpPulang && manualPulang)) {
           matchStatus = 'manual_fill';
-          matchLabel = `Dilengkapi Manual (${manual.jamMasuk || '-'} - ${manual.jamPulang || '-'})`;
+          matchLabel = `Ada FP & Manual Melengkapi (${manualAlasan || 'manual'})`;
           badgeCls = 'badge-blue';
         } else {
           matchStatus = 'manual_both';
-          matchLabel = `Ada Absen Manual (${manual.jamMasuk || '-'} - ${manual.jamPulang || '-'})`;
+          matchLabel = `Ada FP & Absen Manual (${manualAlasan || 'manual'})`;
           badgeCls = 'badge-manual';
         }
-      } else if (r.statusScan === 'Hanya Masuk') {
+      } else if (item.statusScan === 'Hanya Masuk') {
         matchStatus = 'incomplete';
         matchLabel = 'Tanpa Scan Pulang';
         badgeCls = 'badge-warning';
-      } else if (r.statusScan === 'Hanya Pulang') {
+      } else if (item.statusScan === 'Hanya Pulang') {
         matchStatus = 'incomplete';
         matchLabel = 'Tanpa Scan Masuk';
         badgeCls = 'badge-warning';
       }
 
       return {
-        ...r,
+        tanggal: item.tanggal,
+        idKaryawan: item.idKaryawan,
         nama,
+        hasFp: item.hasFp,
+        jamMasuk: item.fpMasuk,
+        jamPulang: item.fpPulang,
+        fpMasuk: item.fpMasuk,
+        fpPulang: item.fpPulang,
+        hasManual: Boolean(manual),
+        manualMasuk,
+        manualPulang,
+        manualAlasan,
+        statusScan: item.statusScan,
         matchStatus,
         matchLabel,
         badgeCls,
         alreadyImported: Boolean(alreadyFp)
       };
-    }).sort((a, b) => {
-      const na = String(a.nama === '-' ? a.idKaryawan : (a.nama || a.idKaryawan || ''));
-      const nb = String(b.nama === '-' ? b.idKaryawan : (b.nama || b.idKaryawan || ''));
-      return na.localeCompare(nb, 'id', { sensitivity: 'base' })
-        || String(a.idKaryawan || '').localeCompare(String(b.idKaryawan || ''))
-        || String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
+    }).sort(compareByNamaThenTanggal);
+  }
+
+  function buildCombinedResultRows(d) {
+    const fpList = d.fingerprintList || [];
+    const manualList = d.manualList || [];
+    const karMap = {};
+    (d.karyawanList || []).forEach((k) => { karMap[k.id] = k; });
+
+    const fpDates = fpList.map((f) => f.tanggal).filter(Boolean).sort();
+    const minDate = fpDates[0] || '';
+    const maxDate = fpDates[fpDates.length - 1] || '';
+
+    const combinedMap = {};
+    fpList.forEach((f) => {
+      const key = `${f.tanggal}::${f.idKaryawan}`;
+      combinedMap[key] = {
+        tanggal: f.tanggal,
+        idKaryawan: f.idKaryawan,
+        nama: (karMap[f.idKaryawan] && karMap[f.idKaryawan].nama) || f.namaKaryawan || f.idKaryawan,
+        fpMasuk: f.jamMasuk || '',
+        fpPulang: f.jamPulang || '',
+        manualMasuk: '',
+        manualPulang: '',
+        manualAlasan: '',
+        batchImpor: f.batchImpor || '',
+        hasilPencocokan: f.hasilPencocokan || 'SESUAI'
+      };
     });
+
+    if (minDate && maxDate) {
+      manualList.forEach((m) => {
+        if (!m.tanggal || m.tanggal < minDate || m.tanggal > maxDate) return;
+        const key = `${m.tanggal}::${m.idKaryawan}`;
+        if (combinedMap[key]) {
+          // Jangan tiban data FP: simpan data manual di kolom terpisah
+          combinedMap[key].manualMasuk = m.jamMasuk || '';
+          combinedMap[key].manualPulang = m.jamPulang || '';
+          combinedMap[key].manualAlasan = m.alasan || '';
+          if (combinedMap[key].hasilPencocokan === 'SESUAI') {
+            combinedMap[key].hasilPencocokan = `ADA FP & ABSEN MANUAL (${m.alasan || 'manual'})`;
+          }
+        } else {
+          combinedMap[key] = {
+            tanggal: m.tanggal,
+            idKaryawan: m.idKaryawan,
+            nama: (karMap[m.idKaryawan] && karMap[m.idKaryawan].nama) || m.namaKaryawan || m.idKaryawan,
+            fpMasuk: '',
+            fpPulang: '',
+            manualMasuk: m.jamMasuk || '',
+            manualPulang: m.jamPulang || '',
+            manualAlasan: m.alasan || '',
+            batchImpor: 'ABSEN MANUAL',
+            hasilPencocokan: `HADIR VIA ABSEN MANUAL (${m.alasan || 'manual'})`
+          };
+        }
+      });
+    }
+
+    return Object.values(combinedMap).sort(compareByNamaThenTanggal);
   }
 
   function renderFingerprintTab(d, formatTanggalId) {
@@ -328,19 +445,21 @@ window.MatadorAbsensi = (() => {
     const totalRows = enriched.length;
     const countLengkap = enriched.filter((r) => r.statusScan === 'Lengkap').length;
     const countIncomplete = enriched.filter((r) => r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang').length;
-    const countManual = enriched.filter((r) => r.matchStatus === 'manual_fill' || r.matchStatus === 'manual_both').length;
-    const countAlready = enriched.filter((r) => r.alreadyImported).length;
+    const countManual = enriched.filter((r) => r.hasManual).length;
+    const countAlready = enriched.filter((r) => r.hasFp && r.alreadyImported).length;
+    const countNewFp = enriched.filter((r) => r.hasFp && !r.alreadyImported).length;
 
     const filteredPreview = enriched.filter((r) => {
       if (state.fpPreviewFilter === 'INCOMPLETE') return r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang';
-      if (state.fpPreviewFilter === 'MANUAL') return r.matchStatus === 'manual_fill' || r.matchStatus === 'manual_both';
-      if (state.fpPreviewFilter === 'NEW') return !r.alreadyImported;
+      if (state.fpPreviewFilter === 'MANUAL') return r.hasManual;
+      if (state.fpPreviewFilter === 'NEW') return r.hasFp && !r.alreadyImported;
       return true;
     });
 
-    const fpListFiltered = (d.fingerprintList || []).filter((f) => {
+    const combinedResults = buildCombinedResultRows(d);
+    const fpListFiltered = combinedResults.filter((f) => {
       if (!state.fpSearch) return true;
-      const hay = `${f.tanggal} ${f.idKaryawan} ${f.namaKaryawan} ${f.hasilPencocokan} ${f.batchImpor}`.toLowerCase();
+      const hay = `${f.tanggal} ${f.idKaryawan} ${f.nama} ${f.hasilPencocokan} ${f.manualAlasan} ${f.batchImpor}`.toLowerCase();
       return hay.includes(state.fpSearch);
     });
 
@@ -416,11 +535,11 @@ window.MatadorAbsensi = (() => {
             </div>
 
             <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-              <select id="fpPreviewFilter" class="form-control" style="max-width:220px; padding:6px 8px; font-size:0.82rem;">
+              <select id="fpPreviewFilter" class="form-control" style="max-width:240px; padding:6px 8px; font-size:0.82rem;">
                 <option value="ALL" ${state.fpPreviewFilter === 'ALL' ? 'selected' : ''}>Tampilkan Semua (${totalRows})</option>
                 <option value="INCOMPLETE" ${state.fpPreviewFilter === 'INCOMPLETE' ? 'selected' : ''}>Hanya Scan Tidak Lengkap (${countIncomplete})</option>
-                <option value="MANUAL" ${state.fpPreviewFilter === 'MANUAL' ? 'selected' : ''}>Ada Absen Manual Matador (${countManual})</option>
-                <option value="NEW" ${state.fpPreviewFilter === 'NEW' ? 'selected' : ''}>Belum Ada di Database (${totalRows - countAlready})</option>
+                <option value="MANUAL" ${state.fpPreviewFilter === 'MANUAL' ? 'selected' : ''}>Ada / Hanya Absen Manual (${countManual})</option>
+                <option value="NEW" ${state.fpPreviewFilter === 'NEW' ? 'selected' : ''}>FP Belum di Database (${countNewFp})</option>
               </select>
               <div style="display:flex; flex-wrap:wrap; gap:6px;">
                 <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadFpXlsx">⬇️ Unduh Excel Matador (.xlsx)</button>
@@ -429,47 +548,55 @@ window.MatadorAbsensi = (() => {
               </div>
             </div>
 
-            <div class="table-wrap" style="max-height:300px; overflow:auto; background:var(--bg-card);">
+            <div class="table-wrap" style="max-height:320px; overflow:auto; background:var(--bg-card);">
               <table>
                 <thead>
                   <tr>
-                    <th>Nama & ID</th><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status Scan</th><th>Pencocokan Awal Matador</th>
+                    <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Pencocokan</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${filteredPreview.length === 0
-                    ? '<tr><td colspan="6" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
-                    : filteredPreview.slice(0, 100).map((r) => `
+                    ? '<tr><td colspan="7" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
+                    : filteredPreview.slice(0, 120).map((r) => `
                       <tr>
                         <td>
                           <strong>${esc(r.nama)}</strong>
                           <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(r.idKaryawan)}${r.alreadyImported ? ' · sudah diimpor' : ''}</div>
                         </td>
                         <td class="tabular" style="white-space:nowrap;">${esc(r.tanggal)}</td>
-                        <td class="tabular">${esc(r.jamMasuk || '-')}</td>
-                        <td class="tabular">${esc(r.jamPulang || '-')}</td>
-                        <td><span class="badge ${r.statusScan === 'Lengkap' ? 'badge-success' : 'badge-warning'}">${esc(r.statusScan)}</span></td>
+                        <td class="tabular">${esc(r.fpMasuk || '-')}</td>
+                        <td class="tabular">${esc(r.fpPulang || '-')}</td>
+                        <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(r.manualMasuk || '-')}</td>
+                        <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(r.manualPulang || '-')}</td>
                         <td><span class="badge ${r.badgeCls}">${esc(r.matchLabel)}</span></td>
                       </tr>
                     `).join('')}
                 </tbody>
               </table>
             </div>
-            ${filteredPreview.length > 100 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">Menampilkan 100 dari ${filteredPreview.length} baris. Semua ${totalRows} baris tetap ikut diunduh / diimpor.</div>` : ''}
+            ${filteredPreview.length > 120 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">Menampilkan 120 dari ${filteredPreview.length} baris. Semua ${totalRows} baris tetap ikut diunduh / diimpor.</div>` : ''}
           </div>
         ` : ''}
 
         ${state.fpLastImportResult ? (() => {
           const res = state.fpLastImportResult;
           const tk = res.tanpaKeterangan || [];
+          const hm = res.hadirManualOnly || [];
           return `
             <div class="alert alert-success" style="margin-top:12px;">
-              ${esc(res.summaryText)} · Bentrok cuti ditemukan: <strong>${esc(res.bentrokCuti || 0)}</strong>.
+              ${esc(res.summaryText)} · Bentrok cuti ditemukan: <strong>${esc(res.bentrokCuti || 0)}</strong> · Hadir via Absen Manual saja: <strong>${esc(hm.length)}</strong>.
             </div>
+            ${hm.length > 0 ? `
+              <div class="alert alert-info" style="margin-top:8px;">
+                <strong>${hm.length}</strong> catatan hadir lewat <strong>Absen Manual</strong> (tidak ada di mesin fingerprint pada periode tersebut):
+                <div style="margin-top:6px; font-size:0.8rem;">${hm.slice(0, 30).map((x) => `<strong>${esc(x.nama)}</strong> (${esc(x.idKaryawan)}) · ${esc(x.tanggal)} · Masuk: ${esc(x.jamMasuk || '-')} / Pulang: ${esc(x.jamPulang || '-')} (${esc(x.alasan)})`).join('<br>')}</div>
+              </div>
+            ` : ''}
             ${tk.length > 0 ? `
               <div class="alert alert-warning" style="margin-top:8px;">
                 <strong>${tk.length}</strong> karyawan aktif tanpa catatan hadir dan tanpa cuti pada tanggal impor:
-                <div style="margin-top:6px; font-size:0.8rem;">${tk.slice(0, 15).map((x) => `${esc(x.tanggal)}: ${esc(x.nama)} (${esc(x.idKaryawan)})`).join('<br>')}</div>
+                <div style="margin-top:6px; font-size:0.8rem;">${tk.slice(0, 15).map((x) => `${esc(x.nama)} (${esc(x.idKaryawan)}) · ${esc(x.tanggal)}`).join('<br>')}</div>
               </div>
             ` : ''}
           `;
@@ -478,26 +605,35 @@ window.MatadorAbsensi = (() => {
 
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <h3 style="font-size:1rem; margin:0;">Hasil Pencocokan Fingerprint Terbaru (${fpListFiltered.length})</h3>
-          <div style="display:flex; gap:8px; align-items:center;">
+          <h3 style="font-size:1rem; margin:0;">Hasil Pencocokan Fingerprint & Absen Manual (${fpListFiltered.length})</h3>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <input type="search" id="fpSearchInput" class="form-control" style="max-width:220px; padding:6px 10px; font-size:0.82rem;" placeholder="Cari nama / NIK / status..." value="${esc(state.fpSearch)}">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnExportFpResultXlsx">⬇️ Excel</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnExportFpResultCsv">⬇️ CSV</button>
           </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Tanggal</th><th>ID & Nama</th><th>Masuk</th><th>Pulang</th><th>Batch</th><th>Hasil Pencocokan</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Hasil Pencocokan</th>
+              </tr>
+            </thead>
             <tbody>
               ${fpListFiltered.length === 0
-                ? '<tr><td colspan="6" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
+                ? '<tr><td colspan="7" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
                 : fpListFiltered.map((f) => `
                     <tr>
+                      <td>
+                        <strong>${esc(f.nama)}</strong>
+                        <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(f.idKaryawan)} · ${esc(f.batchImpor)}</div>
+                      </td>
                       <td class="tabular" style="white-space:nowrap;">${formatTanggalId(f.tanggal)}</td>
-                      <td><strong>${esc(f.namaKaryawan)}</strong> <span class="id-pill">${esc(f.idKaryawan)}</span></td>
-                      <td class="tabular">${esc(f.jamMasuk || '-')}</td>
-                      <td class="tabular">${esc(f.jamPulang || '-')}</td>
-                      <td style="font-size:0.78rem;">${esc(f.batchImpor)}</td>
-                      <td>${fpResultBadge(f.hasilPencocokan)}</td>
+                      <td class="tabular">${esc(f.fpMasuk || '-')}</td>
+                      <td class="tabular">${esc(f.fpPulang || '-')}</td>
+                      <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualMasuk || '-')}</td>
+                      <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualPulang || '-')}</td>
+                      <td>${fpResultBadge(f.hasilPencocokan)}${f.manualAlasan ? `<div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">Alasan: ${esc(f.manualAlasan)}</div>` : ''}</td>
                     </tr>
                   `).join('')}
             </tbody>
@@ -703,8 +839,8 @@ window.MatadorAbsensi = (() => {
       if (!state.fpConverted || !state.fpConverted.rows.length) return;
       const enriched = enrichConvertedRows(state.fpConverted.rows, d);
       deps.Export.exportCsv(
-        ['Nama', 'ID Karyawan', 'Tanggal', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'],
-        enriched.map((r) => [r.nama, r.idKaryawan, r.tanggal, r.jamMasuk, r.jamPulang, r.statusScan, r.matchLabel]),
+        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Status Pencocokan'],
+        enriched.map((r) => [r.nama, r.idKaryawan, r.tanggal, r.fpMasuk, r.fpPulang, r.manualMasuk, r.manualPulang, r.manualAlasan, r.matchLabel]),
         'Fingerprint_Matador_Siap_Impor.csv'
       );
     });
@@ -728,10 +864,31 @@ window.MatadorAbsensi = (() => {
           btn.textContent = '✓ Impor & Cocokkan ke Matador';
           return;
         }
+        // Fallback client-side jika backend GAS belum diperbarui untuk mengembalikan hadirManualOnly
+        let hadirManualOnly = res.data.hadirManualOnly;
+        if (!Array.isArray(hadirManualOnly)) {
+          const fpKeys = {};
+          rows.forEach((r) => { fpKeys[`${r.tanggal}::${r.idKaryawan}`] = true; });
+          const dates = rows.map((r) => r.tanggal).filter(Boolean).sort();
+          const minD = dates[0] || '';
+          const maxD = dates[dates.length - 1] || '';
+          hadirManualOnly = (d.manualList || [])
+            .filter((m) => minD && maxD && m.tanggal >= minD && m.tanggal <= maxD && !fpKeys[`${m.tanggal}::${m.idKaryawan}`])
+            .map((m) => ({
+              tanggal: m.tanggal,
+              idKaryawan: m.idKaryawan,
+              nama: m.namaKaryawan || m.idKaryawan,
+              jamMasuk: m.jamMasuk || '',
+              jamPulang: m.jamPulang || '',
+              alasan: m.alasan || ''
+            }))
+            .sort(compareByNamaThenTanggal);
+        }
         state.fpLastImportResult = {
           summaryText: res.message,
           bentrokCuti: res.data.bentrokCuti || 0,
-          tanpaKeterangan: res.data.tanpaKeterangan || []
+          hadirManualOnly,
+          tanpaKeterangan: (res.data.tanpaKeterangan || []).slice().sort(compareByNamaThenTanggal)
         };
         deps.toast('Impor & pencocokan selesai.', 'success');
         fetchData(deps, false);
@@ -757,13 +914,24 @@ window.MatadorAbsensi = (() => {
       }, 220);
     });
 
+    document.getElementById('btnExportFpResultXlsx')?.addEventListener('click', async () => {
+      const list = buildCombinedResultRows(d);
+      if (list.length === 0) return deps.toast('Belum ada data hasil pencocokan.', 'warning');
+      try {
+        await deps.Export.exportFingerprintMatadorXlsx(list, 'Hasil_Pencocokan_Fingerprint_Manual_Matador.xlsx');
+        deps.toast('Excel hasil pencocokan berhasil diunduh.', 'success');
+      } catch (err) {
+        deps.toast(err.message, 'warning');
+      }
+    });
+
     document.getElementById('btnExportFpResultCsv')?.addEventListener('click', () => {
-      const list = d.fingerprintList || [];
+      const list = buildCombinedResultRows(d);
       if (list.length === 0) return deps.toast('Belum ada data hasil pencocokan.', 'warning');
       deps.Export.exportCsv(
-        ['Tanggal', 'ID Karyawan', 'Nama', 'Jam Masuk', 'Jam Pulang', 'Batch Impor', 'Hasil Pencocokan'],
-        list.map((f) => [f.tanggal, f.idKaryawan, f.namaKaryawan, f.jamMasuk, f.jamPulang, f.batchImpor, f.hasilPencocokan]),
-        'Hasil_Pencocokan_Fingerprint_Matador.csv'
+        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Hasil Pencocokan'],
+        list.map((f) => [f.nama, f.idKaryawan, f.tanggal, f.fpMasuk, f.fpPulang, f.manualMasuk, f.manualPulang, f.manualAlasan, f.hasilPencocokan]),
+        'Hasil_Pencocokan_Fingerprint_Manual_Matador.csv'
       );
     });
   }

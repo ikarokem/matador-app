@@ -400,8 +400,9 @@ window.MatadorExport = (() => {
     const NAMA_KEYS = ['nama', 'name', 'nama karyawan', 'nama lengkap'];
     const WAKTU_KEYS = ['waktu', 'time', 'date/time', 'datetime', 'tanggal waktu', 'tanggal/waktu', 'scan', 'scan time', 'timestamp'];
     const TGL_KEYS = ['tanggal', 'tgl', 'date'];
-    const MASUK_KEYS = ['jam masuk', 'masuk', 'clock in', 'in'];
-    const PULANG_KEYS = ['jam pulang', 'pulang', 'clock out', 'out'];
+    const MASUK_KEYS = ['jam masuk', 'masuk', 'clock in', 'in', 'masuk (fp)', 'jam masuk (fp)'];
+    const PULANG_KEYS = ['jam pulang', 'pulang', 'clock out', 'out', 'pulang (fp)', 'jam pulang (fp)'];
+    const STATUS_KEYS = ['status scan', 'status'];
     const JAM_KEYS = ['jam', 'clock', 'pukul'];
 
     let headerIdx = -1;
@@ -442,6 +443,7 @@ window.MatadorExport = (() => {
     const idxTgl = findCol(TGL_KEYS);
     const idxMasuk = findCol(MASUK_KEYS);
     const idxPulang = findCol(PULANG_KEYS);
+    const idxStatus = findCol(STATUS_KEYS);
     const idxJam = findCol(JAM_KEYS);
 
     const sortByNama = (arr) => arr.sort((a, b) => {
@@ -463,6 +465,8 @@ window.MatadorExport = (() => {
         if (!tanggal || !idKaryawan) { invalidCount++; return; }
         const jamMasuk = idxMasuk !== -1 ? parseTimeStr(r[idxMasuk], XLSX) : '';
         const jamPulang = idxPulang !== -1 ? parseTimeStr(r[idxPulang], XLSX) : '';
+        const rawStatus = idxStatus !== -1 ? String(r[idxStatus] ?? '').trim().toLowerCase() : '';
+        if (rawStatus === 'hanya manual' && !jamMasuk && !jamPulang) return;
         const nama = idxNama !== -1 ? String(r[idxNama] ?? '').trim() : '';
         let statusScan = 'Kosong';
         if (jamMasuk && jamPulang) statusScan = 'Lengkap';
@@ -573,22 +577,24 @@ window.MatadorExport = (() => {
 
   async function exportFingerprintMatadorXlsx(rows, filename = 'Fingerprint_Matador.xlsx') {
     const XLSX = await loadXlsx();
-    const headers = ['Nama', 'ID Karyawan', 'Tanggal', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'];
+    const headers = ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Status Pencocokan'];
     const aoa = [headers];
     rows.forEach((r) => {
       aoa.push([
         String(r.nama || ''),
         String(r.idKaryawan || ''),
         String(r.tanggal || ''),
-        String(r.jamMasuk || ''),
-        String(r.jamPulang || ''),
-        String(r.statusScan || ''),
-        String(r.matchLabel || '')
+        String(r.fpMasuk !== undefined ? r.fpMasuk : (r.jamMasuk || '')),
+        String(r.fpPulang !== undefined ? r.fpPulang : (r.jamPulang || '')),
+        String(r.manualMasuk || ''),
+        String(r.manualPulang || ''),
+        String(r.manualAlasan || ''),
+        String(r.matchLabel || r.hasilPencocokan || '')
       ]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    const textCols = [1, 2, 3, 4];
+    const textCols = [1, 2, 3, 4, 5, 6];
     for (let r = 0; r < aoa.length; r++) {
       textCols.forEach((c) => {
         const addr = XLSX.utils.encode_cell({ r, c });
@@ -600,7 +606,7 @@ window.MatadorExport = (() => {
       });
     }
     ws['!cols'] = [
-      { wch: 26 }, { wch: 14 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 30 }
+      { wch: 26 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 18 }, { wch: 32 }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'FingerprintMatador');

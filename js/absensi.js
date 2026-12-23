@@ -28,7 +28,8 @@ window.MatadorAbsensi = (() => {
     fpPasteOpen: false,
     fpPasteText: '',
     fpLastImportResult: null,
-    fpSearch: ''
+    fpSearch: '',
+    cutiFallbackLoaded: false
   };
 
   async function compressSelfie(file) {
@@ -93,6 +94,7 @@ window.MatadorAbsensi = (() => {
       state.fpSourceName = '';
       state.fpConverted = null;
       state.fpLastImportResult = null;
+      state.cutiFallbackLoaded = false;
     }
     const cached = Store.get('absensi_bootstrap');
     if (cached && cached.data && !state.data) state.data = cached.data;
@@ -124,7 +126,7 @@ window.MatadorAbsensi = (() => {
       </div>
 
       <div id="absenTabBody">
-        ${state.tab === 'riwayat' ? renderRiwayatTab(d, deps.formatTanggalId) : (state.tab === 'fingerprint' && isSup ? renderFingerprintTab(d, deps.formatTanggalId) : renderAbsenTab(d, deps.formatTanggalId))}
+        ${state.tab === 'riwayat' ? renderRiwayatTab(d, deps.formatTanggalId) : (state.tab === 'fingerprint' && isSup ? renderFingerprintTab(d, deps.formatTanggalId, Store) : renderAbsenTab(d, deps.formatTanggalId))}
       </div>
     `);
 
@@ -145,7 +147,11 @@ window.MatadorAbsensi = (() => {
       });
     }
 
-    if (!Store.isFresh(cached) || !state.data) fetchData(deps, false);
+    if (!Store.isFresh(cached) || !state.data) {
+      fetchData(deps, false);
+    } else if (state.tab === 'fingerprint' && isSup && !Array.isArray(d.cutiApprovedList) && !state.cutiFallbackLoaded) {
+      ensureCutiFallback(deps);
+    }
   }
 
   function renderAbsenTab(d, formatTanggalId) {
@@ -263,7 +269,50 @@ window.MatadorAbsensi = (() => {
       || String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
   }
 
-  function enrichConvertedRows(rows, d) {
+  function eachIsoDateInRange(startIso, endIso, minClip, maxClip) {
+    const s = startIso < minClip ? minClip : startIso;
+    const e = (endIso || startIso) > maxClip ? maxClip : (endIso || startIso);
+    if (!s || !e || s > e) return [];
+    const [sy, sm, sd] = s.split('-').map(Number);
+    const [ey, em, ed] = e.split('-').map(Number);
+    if (!sy || !sm || !sd || !ey || !em || !ed) return [];
+    const cur = new Date(Date.UTC(sy, sm - 1, sd));
+    const end = new Date(Date.UTC(ey, em - 1, ed));
+    const out = [];
+    let guard = 0;
+    while (cur <= end && guard < 400) {
+      out.push(cur.toISOString().slice(0, 10));
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      guard++;
+    }
+    return out;
+  }
+
+  function getCutiApprovedList(d, Store) {
+    if (Array.isArray(d.cutiApprovedList)) return d.cutiApprovedList;
+    const cachedCuti = Store && Store.get('cuti_bootstrap');
+    const pengajuan = cachedCuti && cachedCuti.data && Array.isArray(cachedCuti.data.pengajuan) ? cachedCuti.data.pengajuan : [];
+    return pengajuan
+      .filter((p) => p.status === 'Approved')
+      .map((p) => ({
+        idKaryawan: p.idKaryawan,
+        nama: p.namaKaryawan || '',
+        jenis: p.jenis || '',
+        mulai: p.tanggalMulai || '',
+        selesai: p.tanggalSelesai || '',
+        alasan: p.alasan || ''
+      }));
+  }
+
+  function kehadiranBadgeHtml(kehadiran) {
+    const s = String(kehadiran || '').trim();
+    if (!s) return '-';
+    if (s === 'Hadir') return '<span class="badge badge-success">Hadir</span>';
+    if (s.indexOf('Ada Scan') !== -1 || s.indexOf('Ada Manual') !== -1) return `<span class="badge badge-danger">${esc(s)}</span>`;
+    return `<span class="badge badge-blue">${esc(s)}</span>`;
+  }
+
+  function enrichConvertedRows(rows, d, Store) {
     const manualMap = {};
     (d.manualList || []).forEach((m) => {
       manualMap[`${m.tanggal}::${m.idKaryawan}`] = m;
@@ -277,6 +326,7 @@ window.MatadorAbsensi = (() => {
       karMap[k.id] = k;
     });
     const hasKarMaster = (d.karyawanList || []).length > 0;
+    const cutiList = getCutiApprovedList(d, Store);
 
     const dates = (rows || []).map((r) => r.tanggal).filter(Boolean).sort();
     const minDate = dates[0] || '';
@@ -313,18 +363,49 @@ window.MatadorAbsensi = (() => {
         }
         combinedMap[key].manual = m;
       });
+
+      // Pecah Cuti/Sakit/Ijin/Khusus Approved per tanggal individual (bukan durasi rentang)
+      cutiList.forEach((c) => {
+        if (!c.idKaryawan || !c.mulai) return;
+        eachIsoDateInRange(c.mulai, c.selesai || c.mulai, minDate, maxDate).forEach((tgl) => {
+          const key = `${tgl}::${c.idKaryawan}`;
+          if (!combinedMap[key]) {
+            combinedMap[key] = {
+              tanggal: tgl,
+              idKaryawan: c.idKaryawan,
+              rawNama: c.nama || '',
+              hasFp: false,
+              fpMasuk: '',
+              fpPulang: '',
+              statusScan: c.jenis || 'Cuti'
+            };
+          }
+          combinedMap[key].cuti = c;
+        });
+      });
     }
 
     return Object.values(combinedMap).map((item) => {
       const key = `${item.tanggal}::${item.idKaryawan}`;
       const kar = karMap[item.idKaryawan];
       const manual = item.manual || manualMap[key] || null;
+      const cuti = item.cuti || null;
       const alreadyFp = fpDoneMap[key];
-      const nama = (kar && kar.nama) || item.rawNama || (manual && manual.namaKaryawan) || '-';
+      const nama = (kar && kar.nama) || item.rawNama || (manual && manual.namaKaryawan) || (cuti && cuti.nama) || '-';
 
       const manualMasuk = manual ? (manual.jamMasuk || '') : '';
       const manualPulang = manual ? (manual.jamPulang || '') : '';
       const manualAlasan = manual ? (manual.alasan || '') : '';
+      const cutiJenis = cuti ? (cuti.jenis || 'Cuti') : '';
+      const cutiAlasan = cuti ? (cuti.alasan || '') : '';
+      const keteranganAlasan = [manualAlasan, cutiAlasan ? `${cutiJenis}: ${cutiAlasan}` : ''].filter(Boolean).join(' | ');
+
+      let kehadiran = 'Hadir';
+      if (cutiJenis) {
+        if (item.hasFp) kehadiran = `${cutiJenis} (Ada Scan)`;
+        else if (manual) kehadiran = `${cutiJenis} (Ada Manual)`;
+        else kehadiran = cutiJenis;
+      }
 
       let matchStatus = 'ok';
       let matchLabel = 'Siap / Lengkap';
@@ -334,6 +415,18 @@ window.MatadorAbsensi = (() => {
         matchStatus = 'unknown';
         matchLabel = 'NIK belum terdaftar di Matador';
         badgeCls = 'badge-danger';
+      } else if (cutiJenis && item.hasFp) {
+        matchStatus = 'cuti_conflict';
+        matchLabel = `CUTI (${cutiJenis}) TAPI TERCATAT HADIR`;
+        badgeCls = 'badge-danger';
+      } else if (cutiJenis && manual) {
+        matchStatus = 'cuti_conflict';
+        matchLabel = `${cutiJenis} TAPI ADA ABSEN MANUAL`;
+        badgeCls = 'badge-danger';
+      } else if (cutiJenis) {
+        matchStatus = 'cuti_only';
+        matchLabel = `Disetujui (${cutiJenis})`;
+        badgeCls = 'badge-blue';
       } else if (!item.hasFp && manual) {
         matchStatus = 'manual_only';
         matchLabel = `Hadir via Absen Manual (${manualAlasan || 'manual'})`;
@@ -371,6 +464,11 @@ window.MatadorAbsensi = (() => {
         manualMasuk,
         manualPulang,
         manualAlasan,
+        hasCuti: Boolean(cuti),
+        cutiJenis,
+        cutiAlasan,
+        kehadiran,
+        keteranganAlasan,
         statusScan: item.statusScan,
         matchStatus,
         matchLabel,
@@ -380,9 +478,10 @@ window.MatadorAbsensi = (() => {
     }).sort(compareByNamaThenTanggal);
   }
 
-  function buildCombinedResultRows(d) {
+  function buildCombinedResultRows(d, Store) {
     const fpList = d.fingerprintList || [];
     const manualList = d.manualList || [];
+    const cutiList = getCutiApprovedList(d, Store);
     const karMap = {};
     (d.karyawanList || []).forEach((k) => { karMap[k.id] = k; });
 
@@ -402,6 +501,8 @@ window.MatadorAbsensi = (() => {
         manualMasuk: '',
         manualPulang: '',
         manualAlasan: '',
+        cutiJenis: '',
+        cutiAlasan: '',
         batchImpor: f.batchImpor || '',
         hasilPencocokan: f.hasilPencocokan || 'SESUAI'
       };
@@ -429,37 +530,87 @@ window.MatadorAbsensi = (() => {
             manualMasuk: m.jamMasuk || '',
             manualPulang: m.jamPulang || '',
             manualAlasan: m.alasan || '',
+            cutiJenis: '',
+            cutiAlasan: '',
             batchImpor: 'ABSEN MANUAL',
             hasilPencocokan: `HADIR VIA ABSEN MANUAL (${m.alasan || 'manual'})`
           };
         }
       });
+
+      cutiList.forEach((c) => {
+        if (!c.idKaryawan || !c.mulai) return;
+        eachIsoDateInRange(c.mulai, c.selesai || c.mulai, minDate, maxDate).forEach((tgl) => {
+          const key = `${tgl}::${c.idKaryawan}`;
+          if (combinedMap[key]) {
+            combinedMap[key].cutiJenis = c.jenis || 'Cuti';
+            combinedMap[key].cutiAlasan = c.alasan || '';
+            if (combinedMap[key].fpMasuk || combinedMap[key].fpPulang) {
+              combinedMap[key].hasilPencocokan = `CUTI (${c.jenis || 'Cuti'}) TAPI TERCATAT HADIR`;
+            } else if (combinedMap[key].manualMasuk || combinedMap[key].manualPulang) {
+              combinedMap[key].hasilPencocokan = `${c.jenis || 'Cuti'} TAPI ADA ABSEN MANUAL`;
+            }
+          } else {
+            combinedMap[key] = {
+              tanggal: tgl,
+              idKaryawan: c.idKaryawan,
+              nama: (karMap[c.idKaryawan] && karMap[c.idKaryawan].nama) || c.nama || c.idKaryawan,
+              fpMasuk: '',
+              fpPulang: '',
+              manualMasuk: '',
+              manualPulang: '',
+              manualAlasan: '',
+              cutiJenis: c.jenis || 'Cuti',
+              cutiAlasan: c.alasan || '',
+              batchImpor: 'IJIN / CUTI',
+              hasilPencocokan: `Disetujui (${c.jenis || 'Cuti'})`
+            };
+          }
+        });
+      });
     }
 
-    return Object.values(combinedMap).sort(compareByNamaThenTanggal);
+    return Object.values(combinedMap).map((row) => {
+      const hasScan = Boolean(row.fpMasuk || row.fpPulang);
+      const hasMan = Boolean(row.manualMasuk || row.manualPulang);
+      let kehadiran = 'Hadir';
+      if (row.cutiJenis) {
+        if (hasScan) kehadiran = `${row.cutiJenis} (Ada Scan)`;
+        else if (hasMan) kehadiran = `${row.cutiJenis} (Ada Manual)`;
+        else kehadiran = row.cutiJenis;
+      }
+      const keteranganAlasan = [row.manualAlasan, row.cutiAlasan ? `${row.cutiJenis}: ${row.cutiAlasan}` : ''].filter(Boolean).join(' | ');
+      return {
+        ...row,
+        kehadiran,
+        keteranganAlasan
+      };
+    }).sort(compareByNamaThenTanggal);
   }
 
-  function renderFingerprintTab(d, formatTanggalId) {
+  function renderFingerprintTab(d, formatTanggalId, Store) {
     const conv = state.fpConverted;
-    const enriched = conv ? enrichConvertedRows(conv.rows, d) : [];
+    const enriched = conv ? enrichConvertedRows(conv.rows, d, Store) : [];
     const totalRows = enriched.length;
     const countLengkap = enriched.filter((r) => r.statusScan === 'Lengkap').length;
     const countIncomplete = enriched.filter((r) => r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang').length;
     const countManual = enriched.filter((r) => r.hasManual).length;
+    const countCuti = enriched.filter((r) => r.hasCuti).length;
     const countAlready = enriched.filter((r) => r.hasFp && r.alreadyImported).length;
     const countNewFp = enriched.filter((r) => r.hasFp && !r.alreadyImported).length;
 
     const filteredPreview = enriched.filter((r) => {
       if (state.fpPreviewFilter === 'INCOMPLETE') return r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang';
       if (state.fpPreviewFilter === 'MANUAL') return r.hasManual;
+      if (state.fpPreviewFilter === 'CUTI') return r.hasCuti;
       if (state.fpPreviewFilter === 'NEW') return r.hasFp && !r.alreadyImported;
       return true;
     });
 
-    const combinedResults = buildCombinedResultRows(d);
+    const combinedResults = buildCombinedResultRows(d, Store);
     const fpListFiltered = combinedResults.filter((f) => {
       if (!state.fpSearch) return true;
-      const hay = `${f.tanggal} ${f.idKaryawan} ${f.nama} ${f.hasilPencocokan} ${f.manualAlasan} ${f.batchImpor}`.toLowerCase();
+      const hay = `${f.tanggal} ${f.idKaryawan} ${f.nama} ${f.kehadiran} ${f.hasilPencocokan} ${f.keteranganAlasan} ${f.batchImpor}`.toLowerCase();
       return hay.includes(state.fpSearch);
     });
 
@@ -531,14 +682,16 @@ window.MatadorAbsensi = (() => {
               ${countIncomplete > 0 ? `<span class="badge badge-warning">Tidak lengkap: ${countIncomplete}</span>` : ''}
               ${conv.dupMergedCount > 0 ? `<span class="badge badge-neutral">Tap ganda digabung: ${conv.dupMergedCount}</span>` : ''}
               ${countManual > 0 ? `<span class="badge badge-manual">Cocok Absen Manual: ${countManual}</span>` : ''}
+              ${countCuti > 0 ? `<span class="badge badge-blue">Sakit/Cuti/Ijin/Khusus: ${countCuti}</span>` : ''}
               ${countAlready > 0 ? `<span class="badge badge-neutral">Sudah di database: ${countAlready}</span>` : ''}
             </div>
 
             <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-              <select id="fpPreviewFilter" class="form-control" style="max-width:240px; padding:6px 8px; font-size:0.82rem;">
+              <select id="fpPreviewFilter" class="form-control" style="max-width:255px; padding:6px 8px; font-size:0.82rem;">
                 <option value="ALL" ${state.fpPreviewFilter === 'ALL' ? 'selected' : ''}>Tampilkan Semua (${totalRows})</option>
                 <option value="INCOMPLETE" ${state.fpPreviewFilter === 'INCOMPLETE' ? 'selected' : ''}>Hanya Scan Tidak Lengkap (${countIncomplete})</option>
                 <option value="MANUAL" ${state.fpPreviewFilter === 'MANUAL' ? 'selected' : ''}>Ada / Hanya Absen Manual (${countManual})</option>
+                <option value="CUTI" ${state.fpPreviewFilter === 'CUTI' ? 'selected' : ''}>Sakit / Cuti / Ijin / Khusus (${countCuti})</option>
                 <option value="NEW" ${state.fpPreviewFilter === 'NEW' ? 'selected' : ''}>FP Belum di Database (${countNewFp})</option>
               </select>
               <div style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -552,12 +705,12 @@ window.MatadorAbsensi = (() => {
               <table>
                 <thead>
                   <tr>
-                    <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Pencocokan</th>
+                    <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Kehadiran</th><th>Pencocokan</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${filteredPreview.length === 0
-                    ? '<tr><td colspan="7" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
+                    ? '<tr><td colspan="8" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
                     : filteredPreview.slice(0, 120).map((r) => `
                       <tr>
                         <td>
@@ -569,6 +722,7 @@ window.MatadorAbsensi = (() => {
                         <td class="tabular">${esc(r.fpPulang || '-')}</td>
                         <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(r.manualMasuk || '-')}</td>
                         <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(r.manualPulang || '-')}</td>
+                        <td>${kehadiranBadgeHtml(r.kehadiran)}</td>
                         <td><span class="badge ${r.badgeCls}">${esc(r.matchLabel)}</span></td>
                       </tr>
                     `).join('')}
@@ -616,12 +770,12 @@ window.MatadorAbsensi = (() => {
           <table>
             <thead>
               <tr>
-                <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Hasil Pencocokan</th>
+                <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Kehadiran</th><th>Hasil Pencocokan</th>
               </tr>
             </thead>
             <tbody>
               ${fpListFiltered.length === 0
-                ? '<tr><td colspan="7" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
+                ? '<tr><td colspan="8" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
                 : fpListFiltered.map((f) => `
                     <tr>
                       <td>
@@ -633,7 +787,8 @@ window.MatadorAbsensi = (() => {
                       <td class="tabular">${esc(f.fpPulang || '-')}</td>
                       <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualMasuk || '-')}</td>
                       <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualPulang || '-')}</td>
-                      <td>${fpResultBadge(f.hasilPencocokan)}${f.manualAlasan ? `<div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">Alasan: ${esc(f.manualAlasan)}</div>` : ''}</td>
+                      <td>${kehadiranBadgeHtml(f.kehadiran)}</td>
+                      <td>${fpResultBadge(f.hasilPencocokan)}${f.keteranganAlasan ? `<div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">${esc(f.keteranganAlasan)}</div>` : ''}</td>
                     </tr>
                   `).join('')}
             </tbody>
@@ -826,7 +981,7 @@ window.MatadorAbsensi = (() => {
 
     document.getElementById('btnDownloadFpXlsx')?.addEventListener('click', async () => {
       if (!state.fpConverted || !state.fpConverted.rows.length) return;
-      const enriched = enrichConvertedRows(state.fpConverted.rows, d);
+      const enriched = enrichConvertedRows(state.fpConverted.rows, d, deps.Store);
       try {
         await deps.Export.exportFingerprintMatadorXlsx(enriched, 'Fingerprint_Matador_Siap_Impor.xlsx');
         deps.toast('File Excel hasil konversi berhasil diunduh.', 'success');
@@ -837,10 +992,10 @@ window.MatadorAbsensi = (() => {
 
     document.getElementById('btnDownloadFpCsv')?.addEventListener('click', () => {
       if (!state.fpConverted || !state.fpConverted.rows.length) return;
-      const enriched = enrichConvertedRows(state.fpConverted.rows, d);
+      const enriched = enrichConvertedRows(state.fpConverted.rows, d, deps.Store);
       deps.Export.exportCsv(
-        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Status Pencocokan'],
-        enriched.map((r) => [r.nama, r.idKaryawan, r.tanggal, r.fpMasuk, r.fpPulang, r.manualMasuk, r.manualPulang, r.manualAlasan, r.matchLabel]),
+        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Kehadiran', 'Keterangan / Alasan', 'Status Pencocokan'],
+        enriched.map((r) => [r.nama, r.idKaryawan, r.tanggal, r.fpMasuk, r.fpPulang, r.manualMasuk, r.manualPulang, r.kehadiran, r.keteranganAlasan, r.matchLabel]),
         'Fingerprint_Matador_Siap_Impor.csv'
       );
     });
@@ -915,7 +1070,7 @@ window.MatadorAbsensi = (() => {
     });
 
     document.getElementById('btnExportFpResultXlsx')?.addEventListener('click', async () => {
-      const list = buildCombinedResultRows(d);
+      const list = buildCombinedResultRows(d, deps.Store);
       if (list.length === 0) return deps.toast('Belum ada data hasil pencocokan.', 'warning');
       try {
         await deps.Export.exportFingerprintMatadorXlsx(list, 'Hasil_Pencocokan_Fingerprint_Manual_Matador.xlsx');
@@ -926,14 +1081,46 @@ window.MatadorAbsensi = (() => {
     });
 
     document.getElementById('btnExportFpResultCsv')?.addEventListener('click', () => {
-      const list = buildCombinedResultRows(d);
+      const list = buildCombinedResultRows(d, deps.Store);
       if (list.length === 0) return deps.toast('Belum ada data hasil pencocokan.', 'warning');
       deps.Export.exportCsv(
-        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Hasil Pencocokan'],
-        list.map((f) => [f.nama, f.idKaryawan, f.tanggal, f.fpMasuk, f.fpPulang, f.manualMasuk, f.manualPulang, f.manualAlasan, f.hasilPencocokan]),
+        ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Kehadiran', 'Keterangan / Alasan', 'Hasil Pencocokan'],
+        list.map((f) => [f.nama, f.idKaryawan, f.tanggal, f.fpMasuk, f.fpPulang, f.manualMasuk, f.manualPulang, f.kehadiran, f.keteranganAlasan, f.hasilPencocokan]),
         'Hasil_Pencocokan_Fingerprint_Manual_Matador.csv'
       );
     });
+  }
+
+  async function ensureCutiFallback(deps) {
+    state.cutiFallbackLoaded = true;
+    try {
+      const cachedCuti = deps.Store.get('cuti_bootstrap');
+      let cutiSource = cachedCuti && cachedCuti.data ? cachedCuti.data : null;
+      if (!cutiSource || !deps.Store.isFresh(cachedCuti)) {
+        const cutiRes = await deps.callCuti('bootstrap', {});
+        if (cutiRes && cutiRes.success && cutiRes.data) {
+          cutiSource = cutiRes.data;
+          deps.Store.set('cuti_bootstrap', cutiRes.data);
+        }
+      }
+      if (cutiSource && Array.isArray(cutiSource.pengajuan) && state.data) {
+        state.data = {
+          ...state.data,
+          cutiApprovedList: cutiSource.pengajuan
+            .filter((p) => p.status === 'Approved')
+            .map((p) => ({
+              idKaryawan: p.idKaryawan,
+              nama: p.namaKaryawan || '',
+              jenis: p.jenis || '',
+              mulai: p.tanggalMulai || '',
+              selesai: p.tanggalSelesai || '',
+              alasan: p.alasan || ''
+            }))
+        };
+        deps.Store.set('absensi_bootstrap', state.data);
+        if (window.location.hash === '#/absensi') render(deps);
+      }
+    } catch (ignore) {}
   }
 
   async function fetchData(deps, showToast) {
@@ -943,8 +1130,37 @@ window.MatadorAbsensi = (() => {
         if (showToast) deps.toast(res.message, 'danger');
         return;
       }
-      state.data = res.data;
-      deps.Store.set('absensi_bootstrap', res.data);
+      let nextData = res.data || {};
+      if (nextData.role === 'Supervisor' && !Array.isArray(nextData.cutiApprovedList)) {
+        const cachedCuti = deps.Store.get('cuti_bootstrap');
+        let cutiSource = cachedCuti && cachedCuti.data ? cachedCuti.data : null;
+        if (!cutiSource || !deps.Store.isFresh(cachedCuti)) {
+          try {
+            const cutiRes = await deps.callCuti('bootstrap', {});
+            if (cutiRes && cutiRes.success && cutiRes.data) {
+              cutiSource = cutiRes.data;
+              deps.Store.set('cuti_bootstrap', cutiRes.data);
+            }
+          } catch (ignore) {}
+        }
+        if (cutiSource && Array.isArray(cutiSource.pengajuan)) {
+          nextData = {
+            ...nextData,
+            cutiApprovedList: cutiSource.pengajuan
+              .filter((p) => p.status === 'Approved')
+              .map((p) => ({
+                idKaryawan: p.idKaryawan,
+                nama: p.namaKaryawan || '',
+                jenis: p.jenis || '',
+                mulai: p.tanggalMulai || '',
+                selesai: p.tanggalSelesai || '',
+                alasan: p.alasan || ''
+              }))
+          };
+        }
+      }
+      state.data = nextData;
+      deps.Store.set('absensi_bootstrap', nextData);
       if (window.location.hash === '#/absensi') render(deps);
       if (showToast) deps.toast('Data absensi diperbarui.', 'success');
     } catch (err) {

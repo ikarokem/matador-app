@@ -467,6 +467,7 @@ window.MatadorExport = (() => {
         const jamPulang = idxPulang !== -1 ? parseTimeStr(r[idxPulang], XLSX) : '';
         const rawStatus = idxStatus !== -1 ? String(r[idxStatus] ?? '').trim().toLowerCase() : '';
         if (rawStatus === 'hanya manual' && !jamMasuk && !jamPulang) return;
+        if (!jamMasuk && !jamPulang) return;
         const nama = idxNama !== -1 ? String(r[idxNama] ?? '').trim() : '';
         let statusScan = 'Kosong';
         if (jamMasuk && jamPulang) statusScan = 'Lengkap';
@@ -577,7 +578,7 @@ window.MatadorExport = (() => {
 
   async function exportFingerprintMatadorXlsx(rows, filename = 'Fingerprint_Matador.xlsx') {
     const XLSX = await loadXlsx();
-    const headers = ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Alasan Manual', 'Status Pencocokan'];
+    const headers = ['Nama', 'ID Karyawan', 'Tanggal', 'Masuk (FP)', 'Pulang (FP)', 'Masuk (Manual)', 'Pulang (Manual)', 'Kehadiran', 'Keterangan / Alasan', 'Status Pencocokan'];
     const aoa = [headers];
     rows.forEach((r) => {
       aoa.push([
@@ -588,7 +589,8 @@ window.MatadorExport = (() => {
         String(r.fpPulang !== undefined ? r.fpPulang : (r.jamPulang || '')),
         String(r.manualMasuk || ''),
         String(r.manualPulang || ''),
-        String(r.manualAlasan || ''),
+        String(r.kehadiran || ''),
+        String(r.keteranganAlasan || r.manualAlasan || ''),
         String(r.matchLabel || r.hasilPencocokan || '')
       ]);
     });
@@ -606,7 +608,7 @@ window.MatadorExport = (() => {
       });
     }
     ws['!cols'] = [
-      { wch: 26 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 18 }, { wch: 32 }
+      { wch: 26 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 18 }, { wch: 24 }, { wch: 32 }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'FingerprintMatador');

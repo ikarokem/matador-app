@@ -16,7 +16,19 @@ window.MatadorAbsensi = (() => {
     data: null,
     gpsStatus: 'Menunggu lokasi...',
     lat: null,
-    lng: null
+    lng: null,
+    fpMatrix: null,
+    fpXlsx: null,
+    fpSourceName: '',
+    fpConverted: null,
+    fpDateOrder: 'DMY',
+    fpCutoff: '12:00',
+    fpDedupMin: 30,
+    fpPreviewFilter: 'ALL',
+    fpPasteOpen: false,
+    fpPasteText: '',
+    fpLastImportResult: null,
+    fpSearch: ''
   };
 
   async function compressSelfie(file) {
@@ -76,6 +88,11 @@ window.MatadorAbsensi = (() => {
       state.userId = curUserId;
       state.data = null;
       state.tab = 'absen';
+      state.fpMatrix = null;
+      state.fpXlsx = null;
+      state.fpSourceName = '';
+      state.fpConverted = null;
+      state.fpLastImportResult = null;
     }
     const cached = Store.get('absensi_bootstrap');
     if (cached && cached.data && !state.data) state.data = cached.data;
@@ -229,40 +246,254 @@ window.MatadorAbsensi = (() => {
     `;
   }
 
+  function fpResultBadge(hasil) {
+    const s = String(hasil || '').trim();
+    if (!s || s === 'SESUAI') return `<span class="badge badge-success">${esc(s || 'SESUAI')}</span>`;
+    if (s.indexOf('CUTI') === 0) return `<span class="badge badge-danger">${esc(s)}</span>`;
+    if (s.indexOf('DILENGKAPI') === 0 || s.indexOf('ADA ABSEN MANUAL') === 0) return `<span class="badge badge-blue">${esc(s)}</span>`;
+    if (s.indexOf('TIDAK LENGKAP') === 0) return `<span class="badge badge-warning">${esc(s)}</span>`;
+    return `<span class="badge badge-danger">${esc(s)}</span>`;
+  }
+
+  function enrichConvertedRows(rows, d) {
+    const manualMap = {};
+    (d.manualList || []).forEach((m) => {
+      manualMap[`${m.tanggal}::${m.idKaryawan}`] = m;
+    });
+    const fpDoneMap = {};
+    (d.fingerprintList || []).forEach((f) => {
+      fpDoneMap[`${f.tanggal}::${f.idKaryawan}`] = f;
+    });
+    const karMap = {};
+    (d.karyawanList || []).forEach((k) => {
+      karMap[k.id] = k;
+    });
+    const hasKarMaster = (d.karyawanList || []).length > 0;
+
+    return (rows || []).map((r) => {
+      const key = `${r.tanggal}::${r.idKaryawan}`;
+      const kar = karMap[r.idKaryawan];
+      const manual = manualMap[key];
+      const alreadyFp = fpDoneMap[key];
+      const nama = (kar && kar.nama) || r.nama || '-';
+
+      let matchStatus = 'ok';
+      let matchLabel = 'Siap / Lengkap';
+      let badgeCls = 'badge-success';
+
+      if (hasKarMaster && !kar) {
+        matchStatus = 'unknown';
+        matchLabel = 'NIK belum terdaftar di Matador';
+        badgeCls = 'badge-danger';
+      } else if (manual) {
+        if ((!r.jamMasuk && manual.jamMasuk) || (!r.jamPulang && manual.jamPulang)) {
+          matchStatus = 'manual_fill';
+          matchLabel = `Dilengkapi Manual (${manual.jamMasuk || '-'} - ${manual.jamPulang || '-'})`;
+          badgeCls = 'badge-blue';
+        } else {
+          matchStatus = 'manual_both';
+          matchLabel = `Ada Absen Manual (${manual.jamMasuk || '-'} - ${manual.jamPulang || '-'})`;
+          badgeCls = 'badge-manual';
+        }
+      } else if (r.statusScan === 'Hanya Masuk') {
+        matchStatus = 'incomplete';
+        matchLabel = 'Tanpa Scan Pulang';
+        badgeCls = 'badge-warning';
+      } else if (r.statusScan === 'Hanya Pulang') {
+        matchStatus = 'incomplete';
+        matchLabel = 'Tanpa Scan Masuk';
+        badgeCls = 'badge-warning';
+      }
+
+      return {
+        ...r,
+        nama,
+        matchStatus,
+        matchLabel,
+        badgeCls,
+        alreadyImported: Boolean(alreadyFp)
+      };
+    });
+  }
+
   function renderFingerprintTab(d, formatTanggalId) {
+    const conv = state.fpConverted;
+    const enriched = conv ? enrichConvertedRows(conv.rows, d) : [];
+    const totalRows = enriched.length;
+    const countLengkap = enriched.filter((r) => r.statusScan === 'Lengkap').length;
+    const countIncomplete = enriched.filter((r) => r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang').length;
+    const countManual = enriched.filter((r) => r.matchStatus === 'manual_fill' || r.matchStatus === 'manual_both').length;
+    const countAlready = enriched.filter((r) => r.alreadyImported).length;
+
+    const filteredPreview = enriched.filter((r) => {
+      if (state.fpPreviewFilter === 'INCOMPLETE') return r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang';
+      if (state.fpPreviewFilter === 'MANUAL') return r.matchStatus === 'manual_fill' || r.matchStatus === 'manual_both';
+      if (state.fpPreviewFilter === 'NEW') return !r.alreadyImported;
+      return true;
+    });
+
+    const fpListFiltered = (d.fingerprintList || []).filter((f) => {
+      if (!state.fpSearch) return true;
+      const hay = `${f.tanggal} ${f.idKaryawan} ${f.namaKaryawan} ${f.hasilPencocokan} ${f.batchImpor}`.toLowerCase();
+      return hay.includes(state.fpSearch);
+    });
+
     return `
       <div class="card" style="margin-bottom:16px;">
-        <h3 style="font-size:1rem; margin-bottom:8px;">Impor File Mesin Fingerprint (Excel / CSV)</h3>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
-          Kolom yang dibaca: <code>Tanggal</code> (YYYY-MM-DD), <code>ID Karyawan</code> (8 digit teks), <code>Jam Masuk</code>, <code>Jam Pulang</code>. Impor ulang file yang sama otomatis melewati baris duplikat.
-        </p>
-        <div class="form-group">
-          <input type="file" id="fpFile" class="form-control" accept=".xlsx,.xls,.csv">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div>
+            <h3 style="font-size:1rem; margin:0 0 4px;">Konverter & Impor Mesin Fingerprint</h3>
+            <p style="font-size:0.84rem; color:var(--text-muted); margin:0;">
+              Unggah file <strong>log mentah mesin fingerprint</strong> (<code>NIK</code>, <code>Nama</code>, <code>Waktu</code>) <em>atau</em> file format Matador (<code>Tanggal</code>, <code>ID Karyawan</code>, <code>Jam Masuk</code>, <code>Jam Pulang</code>). Sistem otomatis mengonversi ke format Matador & mencocokkan dengan Absen Manual & Cuti.
+            </p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnToggleFpPaste">
+            ${state.fpPasteOpen ? '✕ Tutup Tempel Teks' : '📋 Tempel dari Excel'}
+          </button>
         </div>
-        <div id="fpPreviewArea"></div>
+
+        <div class="form-group" style="margin-top:10px;">
+          <input type="file" id="fpFile" class="form-control" accept=".xlsx,.xls,.csv,.txt">
+        </div>
+
+        ${state.fpPasteOpen ? `
+          <div style="margin-bottom:12px; padding:10px; border:1px dashed var(--border-color); border-radius:10px; background:var(--bg-subtle);">
+            <label class="form-label" for="fpPasteInput" style="font-size:0.82rem;">Salin baris dari Excel (NIK, Nama, Waktu) lalu tempel di sini:</label>
+            <textarea id="fpPasteInput" class="form-control" rows="5" placeholder="12548144&#9;LILIS SAADAH&#9;01/10/2026 07:15">${esc(state.fpPasteText)}</textarea>
+            <div style="margin-top:8px; display:flex; gap:8px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnParseFpPaste">⚙️ Konversi Data Tempelan</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnClearFpPaste">Bersihkan</button>
+            </div>
+          </div>
+        ` : ''}
+
+        ${conv ? `
+          <div style="padding:12px; border:1px solid var(--border-color); border-radius:10px; background:var(--bg-subtle); margin-top:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div style="font-size:0.85rem;">
+                <span class="badge ${conv.mode === 'RAW_LOG' ? 'badge-blue' : 'badge-success'}">
+                  ${conv.mode === 'RAW_LOG' ? 'Konversi Log Mentah → Matador' : 'Format Matador'}
+                </span>
+                <strong style="margin-left:6px;">${esc(state.fpSourceName || 'Data Tempelan')}</strong>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnResetFpConv">Reset</button>
+            </div>
+
+            ${conv.mode === 'RAW_LOG' ? `
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:8px; margin-bottom:10px;">
+                <div>
+                  <label class="form-label" for="fpDateOrder" style="font-size:0.76rem; margin-bottom:3px;">Format Tanggal Sumber</label>
+                  <select id="fpDateOrder" class="form-control" style="padding:6px 8px; font-size:0.82rem;">
+                    <option value="DMY" ${state.fpDateOrder === 'DMY' ? 'selected' : ''}>DD/MM/YYYY (Indonesia)</option>
+                    <option value="MDY" ${state.fpDateOrder === 'MDY' ? 'selected' : ''}>MM/DD/YYYY (US)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="fpCutoff" style="font-size:0.76rem; margin-bottom:3px;">Batas Masuk/Pulang (1x Scan)</label>
+                  <input type="time" id="fpCutoff" class="form-control" style="padding:6px 8px; font-size:0.82rem;" value="${esc(state.fpCutoff)}">
+                </div>
+                <div>
+                  <label class="form-label" for="fpDedupMin" style="font-size:0.76rem; margin-bottom:3px;">Gabung Tap Ganda (Menit)</label>
+                  <input type="number" id="fpDedupMin" class="form-control" style="padding:6px 8px; font-size:0.82rem;" min="0" max="120" value="${esc(state.fpDedupMin)}">
+                </div>
+              </div>
+            ` : ''}
+
+            <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:0.8rem; margin-bottom:10px;">
+              <span class="badge badge-neutral">Log masuk: ${conv.rawCount}</span>
+              <span class="badge badge-blue">Hasil harian: ${totalRows}</span>
+              <span class="badge badge-success">Lengkap: ${countLengkap}</span>
+              ${countIncomplete > 0 ? `<span class="badge badge-warning">Tidak lengkap: ${countIncomplete}</span>` : ''}
+              ${conv.dupMergedCount > 0 ? `<span class="badge badge-neutral">Tap ganda digabung: ${conv.dupMergedCount}</span>` : ''}
+              ${countManual > 0 ? `<span class="badge badge-manual">Cocok Absen Manual: ${countManual}</span>` : ''}
+              ${countAlready > 0 ? `<span class="badge badge-neutral">Sudah di database: ${countAlready}</span>` : ''}
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+              <select id="fpPreviewFilter" class="form-control" style="max-width:220px; padding:6px 8px; font-size:0.82rem;">
+                <option value="ALL" ${state.fpPreviewFilter === 'ALL' ? 'selected' : ''}>Tampilkan Semua (${totalRows})</option>
+                <option value="INCOMPLETE" ${state.fpPreviewFilter === 'INCOMPLETE' ? 'selected' : ''}>Hanya Scan Tidak Lengkap (${countIncomplete})</option>
+                <option value="MANUAL" ${state.fpPreviewFilter === 'MANUAL' ? 'selected' : ''}>Ada Absen Manual Matador (${countManual})</option>
+                <option value="NEW" ${state.fpPreviewFilter === 'NEW' ? 'selected' : ''}>Belum Ada di Database (${totalRows - countAlready})</option>
+              </select>
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadFpXlsx">⬇️ Unduh Excel Matador (.xlsx)</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadFpCsv">⬇️ Unduh CSV</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnRunFpImport">✓ Impor & Cocokkan ke Matador</button>
+              </div>
+            </div>
+
+            <div class="table-wrap" style="max-height:300px; overflow:auto; background:var(--bg-card);">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th><th>ID & Nama</th><th>Masuk</th><th>Pulang</th><th>Status Scan</th><th>Pencocokan Awal Matador</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filteredPreview.length === 0
+                    ? '<tr><td colspan="6" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
+                    : filteredPreview.slice(0, 100).map((r) => `
+                      <tr>
+                        <td class="tabular" style="white-space:nowrap;">${esc(r.tanggal)}</td>
+                        <td>
+                          <strong>${esc(r.nama)}</strong>
+                          <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(r.idKaryawan)}${r.alreadyImported ? ' · sudah diimpor' : ''}</div>
+                        </td>
+                        <td class="tabular">${esc(r.jamMasuk || '-')}</td>
+                        <td class="tabular">${esc(r.jamPulang || '-')}</td>
+                        <td><span class="badge ${r.statusScan === 'Lengkap' ? 'badge-success' : 'badge-warning'}">${esc(r.statusScan)}</span></td>
+                        <td><span class="badge ${r.badgeCls}">${esc(r.matchLabel)}</span></td>
+                      </tr>
+                    `).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${filteredPreview.length > 100 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">Menampilkan 100 dari ${filteredPreview.length} baris. Semua ${totalRows} baris tetap ikut diunduh / diimpor.</div>` : ''}
+          </div>
+        ` : ''}
+
+        ${state.fpLastImportResult ? (() => {
+          const res = state.fpLastImportResult;
+          const tk = res.tanpaKeterangan || [];
+          return `
+            <div class="alert alert-success" style="margin-top:12px;">
+              ${esc(res.summaryText)} · Bentrok cuti ditemukan: <strong>${esc(res.bentrokCuti || 0)}</strong>.
+            </div>
+            ${tk.length > 0 ? `
+              <div class="alert alert-warning" style="margin-top:8px;">
+                <strong>${tk.length}</strong> karyawan aktif tanpa catatan hadir dan tanpa cuti pada tanggal impor:
+                <div style="margin-top:6px; font-size:0.8rem;">${tk.slice(0, 15).map((x) => `${esc(x.tanggal)}: ${esc(x.nama)} (${esc(x.idKaryawan)})`).join('<br>')}</div>
+              </div>
+            ` : ''}
+          `;
+        })() : ''}
       </div>
 
       <div class="card">
-        <h3 style="font-size:1rem; margin-bottom:10px;">Hasil Pencocokan Fingerprint Terbaru</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h3 style="font-size:1rem; margin:0;">Hasil Pencocokan Fingerprint Terbaru (${fpListFiltered.length})</h3>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="search" id="fpSearchInput" class="form-control" style="max-width:220px; padding:6px 10px; font-size:0.82rem;" placeholder="Cari nama / NIK / status..." value="${esc(state.fpSearch)}">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnExportFpResultCsv">⬇️ CSV</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Tanggal</th><th>ID & Nama</th><th>Masuk</th><th>Pulang</th><th>Batch</th><th>Hasil Pencocokan</th></tr></thead>
             <tbody>
-              ${(d.fingerprintList || []).length === 0
-                ? '<tr><td colspan="6" style="color:var(--text-muted);">Belum ada data fingerprint yang diimpor.</td></tr>'
-                : d.fingerprintList.map((f) => {
-                  const isMismatch = f.hasilPencocokan && f.hasilPencocokan !== 'SESUAI';
-                  return `
+              ${fpListFiltered.length === 0
+                ? '<tr><td colspan="6" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
+                : fpListFiltered.map((f) => `
                     <tr>
                       <td class="tabular" style="white-space:nowrap;">${formatTanggalId(f.tanggal)}</td>
                       <td><strong>${esc(f.namaKaryawan)}</strong> <span class="id-pill">${esc(f.idKaryawan)}</span></td>
                       <td class="tabular">${esc(f.jamMasuk || '-')}</td>
                       <td class="tabular">${esc(f.jamPulang || '-')}</td>
                       <td style="font-size:0.78rem;">${esc(f.batchImpor)}</td>
-                      <td><span class="badge ${isMismatch ? 'badge-danger' : 'badge-success'}">${esc(f.hasilPencocokan)}</span></td>
+                      <td>${fpResultBadge(f.hasilPencocokan)}</td>
                     </tr>
-                  `;
-                }).join('')}
+                  `).join('')}
             </tbody>
           </table>
         </div>
@@ -355,54 +586,179 @@ window.MatadorAbsensi = (() => {
       });
     });
 
+    const reconvertFpFromMatrix = () => {
+      if (!state.fpMatrix) return;
+      state.fpConverted = deps.Export.convertFingerprintMatrix(state.fpMatrix, state.fpXlsx, {
+        dateOrder: state.fpDateOrder,
+        cutoffTime: state.fpCutoff,
+        dedupMinutes: state.fpDedupMin
+      });
+      render(deps);
+    };
+
+    document.getElementById('btnToggleFpPaste')?.addEventListener('click', () => {
+      state.fpPasteOpen = !state.fpPasteOpen;
+      render(deps);
+    });
+
+    document.getElementById('btnClearFpPaste')?.addEventListener('click', () => {
+      state.fpPasteText = '';
+      render(deps);
+    });
+
+    document.getElementById('btnParseFpPaste')?.addEventListener('click', async () => {
+      const txt = (document.getElementById('fpPasteInput')?.value || '').trim();
+      if (!txt) return deps.toast('Tempel data terlebih dahulu.', 'warning');
+      state.fpPasteText = txt;
+      try {
+        const res = await deps.Export.convertFingerprintInput({ text: txt }, {
+          dateOrder: state.fpDateOrder,
+          cutoffTime: state.fpCutoff,
+          dedupMinutes: state.fpDedupMin
+        });
+        if (!res.rows || res.rows.length === 0) {
+          deps.toast('Data tempelan tidak terbaca. Pastikan berisi NIK, Nama, dan Waktu (atau Tanggal, ID Karyawan, Masuk, Pulang).', 'danger');
+          return;
+        }
+        state.fpMatrix = res._matrix;
+        state.fpXlsx = res._xlsx;
+        state.fpSourceName = 'Data Tempelan Excel';
+        state.fpConverted = res;
+        state.fpLastImportResult = null;
+        state.fpPreviewFilter = 'ALL';
+        render(deps);
+      } catch (err) {
+        deps.toast(err.message, 'danger');
+      }
+    });
+
     document.getElementById('fpFile')?.addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const area = document.getElementById('fpPreviewArea');
-      area.innerHTML = '<p>Membaca file fingerprint...</p>';
       try {
-        const rows = await deps.Export.parseFingerprintFile(file);
-        if (rows.length === 0) {
-          area.innerHTML = '<div class="alert alert-danger">Data tidak terbaca. Pastikan ada kolom Tanggal dan ID Karyawan.</div>';
+        const res = await deps.Export.convertFingerprintInput(file, {
+          dateOrder: state.fpDateOrder,
+          cutoffTime: state.fpCutoff,
+          dedupMinutes: state.fpDedupMin
+        });
+        if (!res.rows || res.rows.length === 0) {
+          deps.toast('Data tidak terbaca. Pastikan kolom berisi NIK & Waktu atau Tanggal & ID Karyawan.', 'danger');
           return;
         }
-        area.innerHTML = `
-          <div style="margin-bottom:8px;">Terbaca <strong>${rows.length}</strong> baris. Pratinjau 20 baris pertama:</div>
-          <div class="table-wrap" style="max-height:200px; overflow:auto; margin-bottom:10px;">
-            <table>
-              <thead><tr><th>Tanggal</th><th>ID Karyawan</th><th>Masuk</th><th>Pulang</th></tr></thead>
-              <tbody>${rows.slice(0, 20).map((r) => `<tr><td class="tabular">${esc(r.tanggal)}</td><td class="tabular">${esc(r.idKaryawan)}</td><td class="tabular">${esc(r.jamMasuk)}</td><td class="tabular">${esc(r.jamPulang)}</td></tr>`).join('')}</tbody>
-            </table>
-          </div>
-          <button type="button" class="btn btn-primary" id="btnRunFpImport">Impor & Cocokkan dengan Data Cuti</button>
-        `;
-        document.getElementById('btnRunFpImport').addEventListener('click', async () => {
-          const btn = document.getElementById('btnRunFpImport');
-          btn.disabled = true;
-          btn.textContent = 'Memproses pencocokan...';
-          const res = await deps.callAbsensi('importFingerprint', { rows }, { isWrite: true });
-          if (!res.success) {
-            deps.toast(res.message, 'danger');
-            btn.disabled = false;
-            return;
-          }
-          const tk = res.data.tanpaKeterangan || [];
-          area.innerHTML = `
-            <div class="alert alert-success">
-              ${esc(res.message)} · Bentrok cuti ditemukan: <strong>${esc(res.data.bentrokCuti)}</strong>.
-            </div>
-            ${tk.length > 0 ? `
-              <div class="alert alert-warning">
-                <strong>${tk.length}</strong> karyawan aktif tanpa catatan hadir dan tanpa cuti pada tanggal impor:
-                <div style="margin-top:6px; font-size:0.8rem;">${tk.slice(0, 15).map((x) => `${esc(x.tanggal)}: ${esc(x.nama)} (${esc(x.idKaryawan)})`).join('<br>')}</div>
-              </div>
-            ` : ''}
-          `;
-          fetchData(deps, false);
-        });
+        state.fpMatrix = res._matrix;
+        state.fpXlsx = res._xlsx;
+        state.fpSourceName = file.name;
+        state.fpConverted = res;
+        state.fpLastImportResult = null;
+        state.fpPreviewFilter = 'ALL';
+        render(deps);
       } catch (err) {
-        area.innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
+        deps.toast(err.message, 'danger');
       }
+    });
+
+    document.getElementById('fpDateOrder')?.addEventListener('change', (e) => {
+      state.fpDateOrder = e.target.value;
+      reconvertFpFromMatrix();
+    });
+    document.getElementById('fpCutoff')?.addEventListener('change', (e) => {
+      state.fpCutoff = e.target.value || '12:00';
+      reconvertFpFromMatrix();
+    });
+    document.getElementById('fpDedupMin')?.addEventListener('change', (e) => {
+      state.fpDedupMin = Math.max(0, Number(e.target.value || 30));
+      reconvertFpFromMatrix();
+    });
+    document.getElementById('fpPreviewFilter')?.addEventListener('change', (e) => {
+      state.fpPreviewFilter = e.target.value;
+      render(deps);
+    });
+    document.getElementById('btnResetFpConv')?.addEventListener('click', () => {
+      state.fpMatrix = null;
+      state.fpXlsx = null;
+      state.fpSourceName = '';
+      state.fpConverted = null;
+      state.fpLastImportResult = null;
+      render(deps);
+    });
+
+    document.getElementById('btnDownloadFpXlsx')?.addEventListener('click', async () => {
+      if (!state.fpConverted || !state.fpConverted.rows.length) return;
+      const enriched = enrichConvertedRows(state.fpConverted.rows, d);
+      try {
+        await deps.Export.exportFingerprintMatadorXlsx(enriched, 'Fingerprint_Matador_Siap_Impor.xlsx');
+        deps.toast('File Excel hasil konversi berhasil diunduh.', 'success');
+      } catch (err) {
+        deps.toast(err.message, 'warning');
+      }
+    });
+
+    document.getElementById('btnDownloadFpCsv')?.addEventListener('click', () => {
+      if (!state.fpConverted || !state.fpConverted.rows.length) return;
+      const enriched = enrichConvertedRows(state.fpConverted.rows, d);
+      deps.Export.exportCsv(
+        ['Tanggal', 'ID Karyawan', 'Nama', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'],
+        enriched.map((r) => [r.tanggal, r.idKaryawan, r.nama, r.jamMasuk, r.jamPulang, r.statusScan, r.matchLabel]),
+        'Fingerprint_Matador_Siap_Impor.csv'
+      );
+    });
+
+    document.getElementById('btnRunFpImport')?.addEventListener('click', async () => {
+      if (!state.fpConverted || !state.fpConverted.rows.length) return;
+      const btn = document.getElementById('btnRunFpImport');
+      btn.disabled = true;
+      btn.textContent = 'Memproses pencocokan...';
+      try {
+        const rows = state.fpConverted.rows.map((r) => ({
+          tanggal: r.tanggal,
+          idKaryawan: r.idKaryawan,
+          jamMasuk: r.jamMasuk,
+          jamPulang: r.jamPulang
+        }));
+        const res = await deps.callAbsensi('importFingerprint', { rows }, { isWrite: true });
+        if (!res.success) {
+          deps.toast(res.message, 'danger');
+          btn.disabled = false;
+          btn.textContent = '✓ Impor & Cocokkan ke Matador';
+          return;
+        }
+        state.fpLastImportResult = {
+          summaryText: res.message,
+          bentrokCuti: res.data.bentrokCuti || 0,
+          tanpaKeterangan: res.data.tanpaKeterangan || []
+        };
+        deps.toast('Impor & pencocokan selesai.', 'success');
+        fetchData(deps, false);
+      } catch (err) {
+        deps.toast(err.message, 'danger');
+        btn.disabled = false;
+        btn.textContent = '✓ Impor & Cocokkan ke Matador';
+      }
+    });
+
+    let fpSearchTimer;
+    document.getElementById('fpSearchInput')?.addEventListener('input', (e) => {
+      clearTimeout(fpSearchTimer);
+      fpSearchTimer = setTimeout(() => {
+        const pos = e.target.selectionStart || 0;
+        state.fpSearch = e.target.value.trim().toLowerCase();
+        render(deps);
+        const el = document.getElementById('fpSearchInput');
+        if (el) {
+          el.focus();
+          try { el.setSelectionRange(pos, pos); } catch (ignore) {}
+        }
+      }, 220);
+    });
+
+    document.getElementById('btnExportFpResultCsv')?.addEventListener('click', () => {
+      const list = d.fingerprintList || [];
+      if (list.length === 0) return deps.toast('Belum ada data hasil pencocokan.', 'warning');
+      deps.Export.exportCsv(
+        ['Tanggal', 'ID Karyawan', 'Nama', 'Jam Masuk', 'Jam Pulang', 'Batch Impor', 'Hasil Pencocokan'],
+        list.map((f) => [f.tanggal, f.idKaryawan, f.namaKaryawan, f.jamMasuk, f.jamPulang, f.batchImpor, f.hasilPencocokan]),
+        'Hasil_Pencocokan_Fingerprint_Matador.csv'
+      );
     });
   }
 

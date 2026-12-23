@@ -444,6 +444,14 @@ window.MatadorExport = (() => {
     const idxPulang = findCol(PULANG_KEYS);
     const idxJam = findCol(JAM_KEYS);
 
+    const sortByNama = (arr) => arr.sort((a, b) => {
+      const na = String(a.nama || a.idKaryawan || '');
+      const nb = String(b.nama || b.idKaryawan || '');
+      return na.localeCompare(nb, 'id', { sensitivity: 'base' })
+        || String(a.idKaryawan || '').localeCompare(String(b.idKaryawan || ''))
+        || String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
+    });
+
     // Format Matador (sudah memiliki kolom Tanggal + Masuk/Pulang)
     if (idxTgl !== -1 && (idxMasuk !== -1 || idxPulang !== -1)) {
       const rows = [];
@@ -462,6 +470,7 @@ window.MatadorExport = (() => {
         else if (jamPulang) statusScan = 'Hanya Pulang';
         rows.push({ tanggal, idKaryawan, nama, jamMasuk, jamPulang, jumlahScan: (jamMasuk ? 1 : 0) + (jamPulang ? 1 : 0), statusScan });
       });
+      sortByNama(rows);
       return { mode: 'MATADOR', rawCount: dataRows.length, dupMergedCount: 0, invalidCount, rows };
     }
 
@@ -549,6 +558,7 @@ window.MatadorExport = (() => {
       };
     });
 
+    sortByNama(rows);
     return { mode: 'RAW_LOG', rawCount, dupMergedCount, invalidCount, rows };
   }
 

@@ -313,6 +313,12 @@ window.MatadorAbsensi = (() => {
         badgeCls,
         alreadyImported: Boolean(alreadyFp)
       };
+    }).sort((a, b) => {
+      const na = String(a.nama === '-' ? a.idKaryawan : (a.nama || a.idKaryawan || ''));
+      const nb = String(b.nama === '-' ? b.idKaryawan : (b.nama || b.idKaryawan || ''));
+      return na.localeCompare(nb, 'id', { sensitivity: 'base' })
+        || String(a.idKaryawan || '').localeCompare(String(b.idKaryawan || ''))
+        || String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
     });
   }
 

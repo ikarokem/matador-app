@@ -122,7 +122,7 @@ window.MatadorAbsensi = (() => {
       <div class="tab-bar no-print">
         <button type="button" class="tab-btn ${state.tab === 'absen' ? 'active' : ''}" data-abs-tab="absen">Absen Hari Ini</button>
         <button type="button" class="tab-btn ${state.tab === 'riwayat' ? 'active' : ''}" data-abs-tab="riwayat">Riwayat & Verifikasi</button>
-        ${isSup ? `<button type="button" class="tab-btn ${state.tab === 'fingerprint' ? 'active' : ''}" data-abs-tab="fingerprint">Impor Fingerprint</button>` : ''}
+        ${isSup ? `<button type="button" class="tab-btn ${state.tab === 'fingerprint' ? 'active' : ''}" data-abs-tab="fingerprint">Konverter Fingerprint</button>` : ''}
       </div>
 
       <div id="absenTabBody">
@@ -596,31 +596,21 @@ window.MatadorAbsensi = (() => {
     const countIncomplete = enriched.filter((r) => r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang').length;
     const countManual = enriched.filter((r) => r.hasManual).length;
     const countCuti = enriched.filter((r) => r.hasCuti).length;
-    const countAlready = enriched.filter((r) => r.hasFp && r.alreadyImported).length;
-    const countNewFp = enriched.filter((r) => r.hasFp && !r.alreadyImported).length;
 
     const filteredPreview = enriched.filter((r) => {
       if (state.fpPreviewFilter === 'INCOMPLETE') return r.statusScan === 'Hanya Masuk' || r.statusScan === 'Hanya Pulang';
       if (state.fpPreviewFilter === 'MANUAL') return r.hasManual;
       if (state.fpPreviewFilter === 'CUTI') return r.hasCuti;
-      if (state.fpPreviewFilter === 'NEW') return r.hasFp && !r.alreadyImported;
       return true;
-    });
-
-    const combinedResults = buildCombinedResultRows(d, Store);
-    const fpListFiltered = combinedResults.filter((f) => {
-      if (!state.fpSearch) return true;
-      const hay = `${f.tanggal} ${f.idKaryawan} ${f.nama} ${f.kehadiran} ${f.hasilPencocokan} ${f.keteranganAlasan} ${f.batchImpor}`.toLowerCase();
-      return hay.includes(state.fpSearch);
     });
 
     return `
       <div class="card" style="margin-bottom:16px;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
           <div>
-            <h3 style="font-size:1rem; margin:0 0 4px;">Konverter & Impor Mesin Fingerprint</h3>
+            <h3 style="font-size:1rem; margin:0 0 4px;">Konverter & Pencocokan Mesin Fingerprint</h3>
             <p style="font-size:0.84rem; color:var(--text-muted); margin:0;">
-              Unggah file <strong>log mentah mesin fingerprint</strong> (<code>NIK</code>, <code>Nama</code>, <code>Waktu</code>) <em>atau</em> file format Matador (<code>Tanggal</code>, <code>ID Karyawan</code>, <code>Jam Masuk</code>, <code>Jam Pulang</code>). Sistem otomatis mengonversi ke format Matador & mencocokkan dengan Absen Manual & Cuti.
+              Unggah file <strong>log mentah mesin fingerprint</strong> (<code>NIK</code>, <code>Nama</code>, <code>Waktu</code>) <em>atau</em> file format Matador. Sistem otomatis mengonversi, menyandingkan <strong>Absen Manual</strong> di kolom terpisah, serta menambahkan kolom <strong>Kehadiran</strong> (Sakit/Cuti/Ijin/Khusus per tanggal) siap unduh ke Excel/CSV.
             </p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btnToggleFpPaste">
@@ -683,7 +673,6 @@ window.MatadorAbsensi = (() => {
               ${conv.dupMergedCount > 0 ? `<span class="badge badge-neutral">Tap ganda digabung: ${conv.dupMergedCount}</span>` : ''}
               ${countManual > 0 ? `<span class="badge badge-manual">Cocok Absen Manual: ${countManual}</span>` : ''}
               ${countCuti > 0 ? `<span class="badge badge-blue">Sakit/Cuti/Ijin/Khusus: ${countCuti}</span>` : ''}
-              ${countAlready > 0 ? `<span class="badge badge-neutral">Sudah di database: ${countAlready}</span>` : ''}
             </div>
 
             <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
@@ -692,16 +681,14 @@ window.MatadorAbsensi = (() => {
                 <option value="INCOMPLETE" ${state.fpPreviewFilter === 'INCOMPLETE' ? 'selected' : ''}>Hanya Scan Tidak Lengkap (${countIncomplete})</option>
                 <option value="MANUAL" ${state.fpPreviewFilter === 'MANUAL' ? 'selected' : ''}>Ada / Hanya Absen Manual (${countManual})</option>
                 <option value="CUTI" ${state.fpPreviewFilter === 'CUTI' ? 'selected' : ''}>Sakit / Cuti / Ijin / Khusus (${countCuti})</option>
-                <option value="NEW" ${state.fpPreviewFilter === 'NEW' ? 'selected' : ''}>FP Belum di Database (${countNewFp})</option>
               </select>
               <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadFpXlsx">⬇️ Unduh Excel Matador (.xlsx)</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnDownloadFpXlsx">⬇️ Unduh Excel Matador (.xlsx)</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadFpCsv">⬇️ Unduh CSV</button>
-                <button type="button" class="btn btn-primary btn-sm" id="btnRunFpImport">✓ Impor & Cocokkan ke Matador</button>
               </div>
             </div>
 
-            <div class="table-wrap" style="max-height:320px; overflow:auto; background:var(--bg-card);">
+            <div class="table-wrap" style="max-height:360px; overflow:auto; background:var(--bg-card);">
               <table>
                 <thead>
                   <tr>
@@ -715,7 +702,7 @@ window.MatadorAbsensi = (() => {
                       <tr>
                         <td>
                           <strong>${esc(r.nama)}</strong>
-                          <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(r.idKaryawan)}${r.alreadyImported ? ' · sudah diimpor' : ''}</div>
+                          <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(r.idKaryawan)}</div>
                         </td>
                         <td class="tabular" style="white-space:nowrap;">${esc(r.tanggal)}</td>
                         <td class="tabular">${esc(r.fpMasuk || '-')}</td>
@@ -729,71 +716,9 @@ window.MatadorAbsensi = (() => {
                 </tbody>
               </table>
             </div>
-            ${filteredPreview.length > 120 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">Menampilkan 120 dari ${filteredPreview.length} baris. Semua ${totalRows} baris tetap ikut diunduh / diimpor.</div>` : ''}
+            ${filteredPreview.length > 120 ? `<div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">Menampilkan 120 dari ${filteredPreview.length} baris. Semua ${totalRows} baris tetap ikut diunduh.</div>` : ''}
           </div>
         ` : ''}
-
-        ${state.fpLastImportResult ? (() => {
-          const res = state.fpLastImportResult;
-          const tk = res.tanpaKeterangan || [];
-          const hm = res.hadirManualOnly || [];
-          return `
-            <div class="alert alert-success" style="margin-top:12px;">
-              ${esc(res.summaryText)} · Bentrok cuti ditemukan: <strong>${esc(res.bentrokCuti || 0)}</strong> · Hadir via Absen Manual saja: <strong>${esc(hm.length)}</strong>.
-            </div>
-            ${hm.length > 0 ? `
-              <div class="alert alert-info" style="margin-top:8px;">
-                <strong>${hm.length}</strong> catatan hadir lewat <strong>Absen Manual</strong> (tidak ada di mesin fingerprint pada periode tersebut):
-                <div style="margin-top:6px; font-size:0.8rem;">${hm.slice(0, 30).map((x) => `<strong>${esc(x.nama)}</strong> (${esc(x.idKaryawan)}) · ${esc(x.tanggal)} · Masuk: ${esc(x.jamMasuk || '-')} / Pulang: ${esc(x.jamPulang || '-')} (${esc(x.alasan)})`).join('<br>')}</div>
-              </div>
-            ` : ''}
-            ${tk.length > 0 ? `
-              <div class="alert alert-warning" style="margin-top:8px;">
-                <strong>${tk.length}</strong> karyawan aktif tanpa catatan hadir dan tanpa cuti pada tanggal impor:
-                <div style="margin-top:6px; font-size:0.8rem;">${tk.slice(0, 15).map((x) => `${esc(x.nama)} (${esc(x.idKaryawan)}) · ${esc(x.tanggal)}`).join('<br>')}</div>
-              </div>
-            ` : ''}
-          `;
-        })() : ''}
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <h3 style="font-size:1rem; margin:0;">Hasil Pencocokan Fingerprint & Absen Manual (${fpListFiltered.length})</h3>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <input type="search" id="fpSearchInput" class="form-control" style="max-width:220px; padding:6px 10px; font-size:0.82rem;" placeholder="Cari nama / NIK / status..." value="${esc(state.fpSearch)}">
-            <button type="button" class="btn btn-secondary btn-sm" id="btnExportFpResultXlsx">⬇️ Excel</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnExportFpResultCsv">⬇️ CSV</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Nama & ID</th><th>Tanggal</th><th>Masuk (FP)</th><th>Pulang (FP)</th><th>Masuk (Manual)</th><th>Pulang (Manual)</th><th>Kehadiran</th><th>Hasil Pencocokan</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${fpListFiltered.length === 0
-                ? '<tr><td colspan="8" style="color:var(--text-muted);">Belum ada data fingerprint yang cocok / diimpor.</td></tr>'
-                : fpListFiltered.map((f) => `
-                    <tr>
-                      <td>
-                        <strong>${esc(f.nama)}</strong>
-                        <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(f.idKaryawan)} · ${esc(f.batchImpor)}</div>
-                      </td>
-                      <td class="tabular" style="white-space:nowrap;">${formatTanggalId(f.tanggal)}</td>
-                      <td class="tabular">${esc(f.fpMasuk || '-')}</td>
-                      <td class="tabular">${esc(f.fpPulang || '-')}</td>
-                      <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualMasuk || '-')}</td>
-                      <td class="tabular" style="color:var(--manual); font-weight:600;">${esc(f.manualPulang || '-')}</td>
-                      <td>${kehadiranBadgeHtml(f.kehadiran)}</td>
-                      <td>${fpResultBadge(f.hasilPencocokan)}${f.keteranganAlasan ? `<div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">${esc(f.keteranganAlasan)}</div>` : ''}</td>
-                    </tr>
-                  `).join('')}
-            </tbody>
-          </table>
-        </div>
       </div>
     `;
   }

@@ -573,13 +573,13 @@ window.MatadorExport = (() => {
 
   async function exportFingerprintMatadorXlsx(rows, filename = 'Fingerprint_Matador.xlsx') {
     const XLSX = await loadXlsx();
-    const headers = ['Tanggal', 'ID Karyawan', 'Nama', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'];
+    const headers = ['Nama', 'ID Karyawan', 'Tanggal', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'];
     const aoa = [headers];
     rows.forEach((r) => {
       aoa.push([
-        String(r.tanggal || ''),
-        String(r.idKaryawan || ''),
         String(r.nama || ''),
+        String(r.idKaryawan || ''),
+        String(r.tanggal || ''),
         String(r.jamMasuk || ''),
         String(r.jamPulang || ''),
         String(r.statusScan || ''),
@@ -588,7 +588,7 @@ window.MatadorExport = (() => {
     });
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    const textCols = [0, 1, 3, 4];
+    const textCols = [1, 2, 3, 4];
     for (let r = 0; r < aoa.length; r++) {
       textCols.forEach((c) => {
         const addr = XLSX.utils.encode_cell({ r, c });
@@ -600,7 +600,7 @@ window.MatadorExport = (() => {
       });
     }
     ws['!cols'] = [
-      { wch: 13 }, { wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 30 }
+      { wch: 26 }, { wch: 14 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 30 }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'FingerprintMatador');

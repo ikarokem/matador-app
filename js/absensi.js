@@ -433,7 +433,7 @@ window.MatadorAbsensi = (() => {
               <table>
                 <thead>
                   <tr>
-                    <th>Tanggal</th><th>ID & Nama</th><th>Masuk</th><th>Pulang</th><th>Status Scan</th><th>Pencocokan Awal Matador</th>
+                    <th>Nama & ID</th><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status Scan</th><th>Pencocokan Awal Matador</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -441,11 +441,11 @@ window.MatadorAbsensi = (() => {
                     ? '<tr><td colspan="6" style="color:var(--text-muted);">Tidak ada baris sesuai filter.</td></tr>'
                     : filteredPreview.slice(0, 100).map((r) => `
                       <tr>
-                        <td class="tabular" style="white-space:nowrap;">${esc(r.tanggal)}</td>
                         <td>
                           <strong>${esc(r.nama)}</strong>
                           <div class="tabular" style="font-size:0.75rem; color:var(--text-muted);">${esc(r.idKaryawan)}${r.alreadyImported ? ' · sudah diimpor' : ''}</div>
                         </td>
+                        <td class="tabular" style="white-space:nowrap;">${esc(r.tanggal)}</td>
                         <td class="tabular">${esc(r.jamMasuk || '-')}</td>
                         <td class="tabular">${esc(r.jamPulang || '-')}</td>
                         <td><span class="badge ${r.statusScan === 'Lengkap' ? 'badge-success' : 'badge-warning'}">${esc(r.statusScan)}</span></td>
@@ -703,8 +703,8 @@ window.MatadorAbsensi = (() => {
       if (!state.fpConverted || !state.fpConverted.rows.length) return;
       const enriched = enrichConvertedRows(state.fpConverted.rows, d);
       deps.Export.exportCsv(
-        ['Tanggal', 'ID Karyawan', 'Nama', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'],
-        enriched.map((r) => [r.tanggal, r.idKaryawan, r.nama, r.jamMasuk, r.jamPulang, r.statusScan, r.matchLabel]),
+        ['Nama', 'ID Karyawan', 'Tanggal', 'Jam Masuk', 'Jam Pulang', 'Status Scan', 'Cocok Data Matador'],
+        enriched.map((r) => [r.nama, r.idKaryawan, r.tanggal, r.jamMasuk, r.jamPulang, r.statusScan, r.matchLabel]),
         'Fingerprint_Matador_Siap_Impor.csv'
       );
     });

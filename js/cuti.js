@@ -233,10 +233,10 @@ window.MatadorCuti = (() => {
           ? formatTanggalId(p.tanggalMulai)
           : `${formatTanggalId(p.tanggalMulai)} s.d. ${formatTanggalId(p.tanggalSelesai)}`;
 
+        const hasConflict = Boolean(p.peringatanBentrok && p.peringatanBentrok.bentrok && isSup);
         const extraNotes = [
           onBehalf ? `Diajukan oleh: ${esc(p.namaPengaju)}` : '',
           p.peringatanSaldo && isSup ? `⚠️ Melebihi saldo (${esc(p.sisaSaldoSaatIni)} hr)` : '',
-          p.peringatanBentrok && p.peringatanBentrok.bentrok && isSup ? `⚠️ Bentrok tim (${esc(p.peringatanBentrok.daftarLain.join(', '))})` : '',
           p.catatan ? `Catatan: ${esc(p.catatan)}` : ''
         ].filter(Boolean);
 
@@ -255,6 +255,7 @@ window.MatadorCuti = (() => {
             </td>
             <td style="max-width:240px;">
               <div>${esc(p.alasan || '-')}</div>
+              ${hasConflict ? `<div style="margin-top:4px;"><span class="badge badge-danger" style="white-space:normal; text-align:left; border:1px solid #F87171;">⚠️ Bentrok tim: ${esc(p.peringatanBentrok.daftarLain.join(', '))}</span></div>` : ''}
               ${extraNotes.length > 0 ? `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:3px;">${extraNotes.join(' · ')}</div>` : ''}
               ${p.lampiran ? `<div style="margin-top:4px;"><a href="${esc(p.lampiran)}" target="_blank" rel="noopener" style="font-size:0.76rem; font-weight:700; color:var(--blue-primary);">📎 Lampiran</a></div>` : ''}
             </td>
@@ -771,7 +772,7 @@ window.MatadorCuti = (() => {
       </div>
 
       ${p.peringatanSaldo ? `<div class="alert alert-warning">⚠️ Pengajuan Cuti (${esc(p.jumlahHari)} hr) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hr).</div>` : ''}
-      ${p.peringatanBentrok && p.peringatanBentrok.bentrok ? `<div class="alert alert-warning">⚠️ Bentrok tim: ${esc(p.peringatanBentrok.daftarLain.join(', '))}</div>` : ''}
+      ${p.peringatanBentrok && p.peringatanBentrok.bentrok ? `<div class="alert alert-conflict">⚠️ <strong>PERINGATAN BENTROK TIM:</strong> ${esc(p.peringatanBentrok.daftarLain.join(', '))}</div>` : ''}
 
       <form id="decideForm">
         <div class="form-group">

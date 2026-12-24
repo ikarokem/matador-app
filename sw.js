@@ -1,4 +1,4 @@
-const CACHE_NAME = 'matador-pwa-v44';
+const CACHE_NAME = 'matador-pwa-v45';
 const STATIC_ASSETS = [
   './',
   './index.html',

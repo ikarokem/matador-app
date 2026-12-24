@@ -793,6 +793,91 @@ tr:last-child td {
   color: #FBBF24;
 }
 
+/* Warna blok jenis Ijin/Cuti (Kalender Tim & Pengajuan) */
+.badge-jenis-sakit,
+.cal-pill.cal-jenis-sakit {
+  background: #FCE7F3;
+  color: #9D174D;
+  border: 1px solid #F9A8D4;
+}
+.badge-jenis-cuti,
+.cal-pill.cal-jenis-cuti {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #93C5FD;
+}
+.badge-jenis-ijin,
+.cal-pill.cal-jenis-ijin {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
+}
+.badge-jenis-khusus,
+.cal-pill.cal-jenis-khusus {
+  background: #FEF3C7;
+  color: #A16207;
+  border: 1px solid #FCD34D;
+}
+.cal-pill.cal-is-pending {
+  border-style: dashed;
+}
+
+[data-theme="dark"] .badge-jenis-sakit,
+[data-theme="dark"] .cal-pill.cal-jenis-sakit {
+  background: rgba(236, 72, 153, 0.24);
+  color: #F9A8D4;
+  border-color: rgba(244, 114, 182, 0.45);
+}
+[data-theme="dark"] .badge-jenis-cuti,
+[data-theme="dark"] .cal-pill.cal-jenis-cuti {
+  background: rgba(59, 130, 246, 0.24);
+  color: #93C5FD;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+[data-theme="dark"] .badge-jenis-ijin,
+[data-theme="dark"] .cal-pill.cal-jenis-ijin {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86EFAC;
+  border-color: rgba(74, 222, 128, 0.45);
+}
+[data-theme="dark"] .badge-jenis-khusus,
+[data-theme="dark"] .cal-pill.cal-jenis-khusus {
+  background: rgba(234, 179, 8, 0.24);
+  color: #FDE047;
+  border-color: rgba(250, 204, 21, 0.45);
+}
+
+/* Slicer tanggal/bulan responsif di HP agar label & nilai selalu terlihat */
+.date-slicer-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 165px;
+  min-width: 155px;
+  max-width: 240px;
+}
+.date-slicer-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.date-slicer-group .form-control {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Stat card dapat diklik (Home) */
+.stat-card-clickable {
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+.stat-card-clickable:hover {
+  transform: translateY(-1px);
+  border-color: var(--blue-primary);
+  box-shadow: var(--shadow-md);
+}
+
 /* Warna-warni kartu aplikasi di Portal (hanya Mode Terang; Mode Gelap tetap netral) */
 :root:not([data-theme="dark"]) .app-card[data-app-code="data-karyawan"] { background: #EFF6FF; border-color: #BFDBFE; }
 :root:not([data-theme="dark"]) .app-card[data-app-code="data-karyawan"] .app-icon-box { background: #DBEAFE; color: #1D4ED8; }

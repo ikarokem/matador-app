@@ -27,8 +27,8 @@ window.MatadorCuti = (() => {
     calFilterJenis: '',
     rekapBulan: '',
     rekapData: null,
-    lapDari: '',
-    lapSampai: '',
+    lapDari: null,
+    lapSampai: null,
     lapStatus: 'Approved',
     lapDivisi: '',
     lapJabatan: '',
@@ -43,10 +43,30 @@ window.MatadorCuti = (() => {
   }
 
   function jenisBadge(jenis) {
-    if (jenis === 'Cuti') return '<span class="badge badge-blue">Cuti</span>';
-    if (jenis === 'Sakit') return '<span class="badge badge-danger">Sakit</span>';
-    if (jenis === 'Khusus') return '<span class="badge badge-manual">Khusus</span>';
-    return '<span class="badge badge-neutral">Ijin</span>';
+    if (jenis === 'Cuti') return '<span class="badge badge-jenis-cuti">Cuti</span>';
+    if (jenis === 'Sakit') return '<span class="badge badge-jenis-sakit">Sakit</span>';
+    if (jenis === 'Khusus') return '<span class="badge badge-jenis-khusus">Khusus</span>';
+    return '<span class="badge badge-jenis-ijin">Ijin</span>';
+  }
+
+  function calJenisClass(jenis) {
+    if (jenis === 'Cuti') return 'cal-jenis-cuti';
+    if (jenis === 'Sakit') return 'cal-jenis-sakit';
+    if (jenis === 'Khusus') return 'cal-jenis-khusus';
+    return 'cal-jenis-ijin';
+  }
+
+  function getDefaultLapRange(b) {
+    const yr = String((b && b.tahun) || new Date().getFullYear());
+    let dari = `${yr}-01-01`;
+    let sampai = `${yr}-12-31`;
+    ((b && b.pengajuan) || []).forEach((p) => {
+      const m = String(p.tanggalMulai || '');
+      const s = String(p.tanggalSelesai || p.tanggalMulai || '');
+      if (m && m < dari) dari = m;
+      if (s && s > sampai) sampai = s;
+    });
+    return { dari, sampai };
   }
 
   async function compressImageIfNeeded(file) {
@@ -103,6 +123,13 @@ window.MatadorCuti = (() => {
       state.bootstrap = null;
       state.rekapData = null;
       state.tab = 'pengajuan';
+    }
+    if (window.__matadorCutiTargetTab) {
+      state.tab = window.__matadorCutiTargetTab.tab || 'pengajuan';
+      if (window.__matadorCutiTargetTab.filterStatus !== undefined) {
+        state.filterStatus = window.__matadorCutiTargetTab.filterStatus;
+      }
+      window.__matadorCutiTargetTab = null;
     }
     const cached = Store.get('cuti_bootstrap');
     if (cached && cached.data && !state.bootstrap) {
@@ -333,8 +360,8 @@ window.MatadorCuti = (() => {
           <div class="cal-day-num tabular">${d}</div>
           <div class="cal-items">
             ${dayItems.slice(0, 3).map((x) => `
-              <div class="cal-pill ${x.status === 'Approved' ? 'cal-approved' : 'cal-pending'}" title="${esc(x.namaKaryawan)} (${esc(x.jenis)})">
-                ${esc(x.namaKaryawan.split(' ')[0])}
+              <div class="cal-pill ${calJenisClass(x.jenis)} ${x.status === 'Menunggu' ? 'cal-is-pending' : ''}" title="${esc(x.namaKaryawan)} (${esc(x.jenis)} · ${esc(x.status)})">
+                ${x.status === 'Menunggu' ? '⏳ ' : ''}${esc(x.namaKaryawan.split(' ')[0])}
               </div>
             `).join('')}
             ${dayItems.length > 3 ? `<div style="font-size:0.7rem; color:var(--text-muted);">+${dayItems.length - 3} lagi</div>` : ''}
@@ -364,6 +391,14 @@ window.MatadorCuti = (() => {
       </div>
 
       <div class="card">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:10px; font-size:0.78rem;">
+          <span style="color:var(--text-muted); font-weight:600;">Warna Jenis:</span>
+          <span class="badge badge-jenis-sakit">Sakit</span>
+          <span class="badge badge-jenis-cuti">Cuti</span>
+          <span class="badge badge-jenis-ijin">Ijin</span>
+          <span class="badge badge-jenis-khusus">Khusus</span>
+          <span style="color:var(--text-muted);">· ⏳ Menunggu</span>
+        </div>
         <div class="cal-weekdays">
           <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
         </div>
@@ -411,12 +446,18 @@ window.MatadorCuti = (() => {
       String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) || String(a.id || '').localeCompare(String(c.id || ''))
     );
     const isSup = b.role === 'Supervisor';
+    const defaultBulan = new Date().toISOString().slice(0, 7);
+    const displayBulan = state.rekapBulan || defaultBulan;
 
     return `
       <div class="toolbar no-print">
-        <input type="month" id="rekapBulanPick" class="form-control" style="max-width:190px;" value="${esc(state.rekapBulan)}">
+        <div class="date-slicer-group" style="max-width:240px;">
+          <label class="date-slicer-label" for="rekapBulanPick">Bulan</label>
+          <input type="month" id="rekapBulanPick" class="form-control" value="${esc(displayBulan)}">
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnMuatRekap">Terapkan Bulan</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnResetRekapBulan">1 Tahun Penuh</button>
+        <span class="badge ${state.rekapBulan ? 'badge-blue' : 'badge-neutral'}">${state.rekapBulan ? `Filter: ${esc(state.rekapBulan)}` : `Aktif: Tahun ${esc(b.tahun)}`}</span>
         <button type="button" class="btn btn-secondary btn-sm" id="btnExportRekapXlsx">⬇️ Excel (.xlsx)</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPrintRekap">🖨️ PDF</button>
       </div>
@@ -556,8 +597,8 @@ window.MatadorCuti = (() => {
     document.getElementById('lapDivisi')?.addEventListener('change', (e) => { state.lapDivisi = e.target.value; render(deps); });
     document.getElementById('lapJabatan')?.addEventListener('change', (e) => { state.lapJabatan = e.target.value; render(deps); });
     document.getElementById('btnResetLap')?.addEventListener('click', () => {
-      state.lapDari = '';
-      state.lapSampai = '';
+      state.lapDari = null;
+      state.lapSampai = null;
       state.lapStatus = 'Approved';
       state.lapDivisi = '';
       state.lapJabatan = '';
@@ -565,12 +606,12 @@ window.MatadorCuti = (() => {
       render(deps);
     });
     document.getElementById('btnExportLapCsv')?.addEventListener('click', () => {
-      const { rows } = getLaporanFilteredData(b);
+      const { rows, dari, sampai } = getLaporanFilteredData(b);
       if (rows.length === 0) return deps.toast('Tidak ada data rekap untuk diunduh.', 'warning');
       deps.Export.exportCsv(
         ['ID', 'Nama', 'Jabatan', 'Cuti (Hari)', 'Sakit (Hari)', 'Ijin (Hari)', 'Khusus (Hari)', 'Total Hari', 'Jumlah Pengajuan'],
         rows.map((r) => [r.id, r.nama, r.jabatan, r.Cuti, r.Sakit, r.Ijin, r.Khusus, r.totalHari, r.totalCount]),
-        `Rekap_Ijin_Cuti_Matador_${state.lapDari || 'semua'}_${state.lapSampai || 'terbaru'}.csv`
+        `Rekap_Ijin_Cuti_Matador_${dari || 'semua'}_${sampai || 'terbaru'}.csv`
       );
     });
     document.getElementById('btnPrintLap')?.addEventListener('click', () => window.print());
@@ -804,11 +845,14 @@ window.MatadorCuti = (() => {
   function getLaporanFilteredData(b) {
     const teamMap = {};
     (b.teamMembers || []).forEach((m) => { teamMap[m.id] = m; });
+    const defRange = getDefaultLapRange(b);
+    const dari = state.lapDari !== null ? state.lapDari : defRange.dari;
+    const sampai = state.lapSampai !== null ? state.lapSampai : defRange.sampai;
 
     const matched = (b.pengajuan || []).filter((p) => {
       if (state.lapStatus && p.status !== state.lapStatus) return false;
-      if (state.lapDari && String(p.tanggalSelesai || p.tanggalMulai || '') < state.lapDari) return false;
-      if (state.lapSampai && String(p.tanggalMulai || '') > state.lapSampai) return false;
+      if (dari && String(p.tanggalSelesai || p.tanggalMulai || '') < dari) return false;
+      if (sampai && String(p.tanggalMulai || '') > sampai) return false;
       const m = teamMap[p.idKaryawan] || {};
       const jab = String(p.jabatan || m.jabatan || '').trim();
       const div = String(p.divisi || m.divisi || '').trim();
@@ -822,10 +866,10 @@ window.MatadorCuti = (() => {
     });
 
     const summary = {
-      Cuti: { hari: 0, count: 0 },
-      Sakit: { hari: 0, count: 0 },
-      Ijin: { hari: 0, count: 0 },
-      Khusus: { hari: 0, count: 0 },
+      Cuti: { hari: 0, count: 0, orangSet: {} },
+      Sakit: { hari: 0, count: 0, orangSet: {} },
+      Ijin: { hari: 0, count: 0, orangSet: {} },
+      Khusus: { hari: 0, count: 0, orangSet: {} },
       totalHari: 0,
       totalCount: 0
     };
@@ -836,6 +880,7 @@ window.MatadorCuti = (() => {
       if (summary[p.jenis]) {
         summary[p.jenis].hari += h;
         summary[p.jenis].count += 1;
+        if (p.idKaryawan) summary[p.jenis].orangSet[p.idKaryawan] = true;
       }
       summary.totalHari += h;
       summary.totalCount += 1;
@@ -861,10 +906,14 @@ window.MatadorCuti = (() => {
       row.totalCount += 1;
     });
 
+    ['Cuti', 'Sakit', 'Ijin', 'Khusus'].forEach((j) => {
+      summary[j].orang = Object.keys(summary[j].orangSet).length;
+    });
+
     const rows = Object.values(perKarMap).sort((a, c) =>
       String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) || String(a.id || '').localeCompare(String(c.id || ''))
     );
-    return { summary, rows, matchedCount: matched.length };
+    return { summary, rows, matchedCount: matched.length, dari, sampai };
   }
 
   function renderLaporanTab(b) {
@@ -874,13 +923,19 @@ window.MatadorCuti = (() => {
       ...(b.pengajuan || []).map((p) => p.jabatan)
     ].filter(Boolean))].sort();
 
-    const { summary, rows } = getLaporanFilteredData(b);
+    const { summary, rows, dari, sampai } = getLaporanFilteredData(b);
 
     return `
       <div class="toolbar no-print" style="gap:8px;">
         <input type="search" id="lapSearch" class="form-control search-box" placeholder="Cari ID atau nama karyawan..." value="${esc(state.lapSearch)}" style="min-width:170px;">
-        <input type="date" id="lapDari" class="form-control" value="${esc(state.lapDari)}" title="Dari Tanggal" style="max-width:155px;">
-        <input type="date" id="lapSampai" class="form-control" value="${esc(state.lapSampai)}" title="Sampai Tanggal" style="max-width:155px;">
+        <div class="date-slicer-group" style="max-width:210px;">
+          <label class="date-slicer-label" for="lapDari">Dari</label>
+          <input type="date" id="lapDari" class="form-control" value="${esc(dari)}" title="Dari Tanggal">
+        </div>
+        <div class="date-slicer-group" style="max-width:225px;">
+          <label class="date-slicer-label" for="lapSampai">Sampai</label>
+          <input type="date" id="lapSampai" class="form-control" value="${esc(sampai)}" title="Sampai Tanggal">
+        </div>
         <select id="lapStatus" class="form-control" style="max-width:155px;">
           <option value="" ${state.lapStatus === '' ? 'selected' : ''}>Semua Status</option>
           <option value="Approved" ${state.lapStatus === 'Approved' ? 'selected' : ''}>Approved</option>
@@ -902,21 +957,25 @@ window.MatadorCuti = (() => {
           <div class="stat-label">Cuti</div>
           <div class="stat-value tabular" style="color:#2563eb;">${esc(summary.Cuti.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
           <div class="stat-sub">${esc(summary.Cuti.count)} pengajuan</div>
+          <div class="stat-sub">${esc(summary.Cuti.orang)} karyawan</div>
         </div>
         <div class="stat-card" style="border-top:3px solid #ef4444;">
           <div class="stat-label">Sakit</div>
           <div class="stat-value tabular" style="color:#ef4444;">${esc(summary.Sakit.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
           <div class="stat-sub">${esc(summary.Sakit.count)} pengajuan</div>
+          <div class="stat-sub">${esc(summary.Sakit.orang)} karyawan</div>
         </div>
         <div class="stat-card" style="border-top:3px solid #f59e0b;">
           <div class="stat-label">Ijin</div>
           <div class="stat-value tabular" style="color:#d97706;">${esc(summary.Ijin.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
           <div class="stat-sub">${esc(summary.Ijin.count)} pengajuan</div>
+          <div class="stat-sub">${esc(summary.Ijin.orang)} karyawan</div>
         </div>
         <div class="stat-card" style="border-top:3px solid #7c3aed;">
           <div class="stat-label">Khusus</div>
           <div class="stat-value tabular" style="color:#7c3aed;">${esc(summary.Khusus.hari)} <span style="font-size:0.85rem; font-weight:500;">hr</span></div>
           <div class="stat-sub">${esc(summary.Khusus.count)} pengajuan</div>
+          <div class="stat-sub">${esc(summary.Khusus.orang)} karyawan</div>
         </div>
       </div>
 
@@ -952,7 +1011,10 @@ window.MatadorCuti = (() => {
                   <td class="tabular" style="color:#d97706;">${esc(summary.Ijin.hari)}</td>
                   <td class="tabular" style="color:#7c3aed;">${esc(summary.Khusus.hari)}</td>
                   <td class="tabular">${esc(summary.totalHari)}</td>
-                  <td class="tabular">${esc(summary.totalCount)}</td>
+                  <td class="tabular">
+                    <div>${esc(summary.totalCount)} pengajuan</div>
+                    <div style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">${esc(rows.length)} karyawan</div>
+                  </td>
                 </tr>
               `}
           </tbody>

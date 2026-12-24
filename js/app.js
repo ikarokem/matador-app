@@ -650,6 +650,8 @@
         ? 'Leader'
         : 'Karyawan';
 
+    const cutiPendingCount = Number(s.cutiMenunggu || 0);
+    const stokMinCount = Number(s.stokMenipis || 0);
     const statsHtml = (Auth.isSupervisor() || roleLabel === 'Leader') ? `
       <div class="grid-stats">
         <div class="stat-card">
@@ -657,15 +659,19 @@
           <div class="stat-value tabular">${esc(s.totalKaryawanAktif)}</div>
           <div class="stat-sub">Nonaktif: ${esc(s.totalKaryawanNonaktif ?? 0)}</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card ${cutiPendingCount > 0 ? 'stat-card-clickable' : ''}" ${cutiPendingCount > 0 ? 'id="cardStatCutiMenunggu" role="button" tabindex="0" title="Klik untuk menindaklanjuti pengajuan cuti menunggu"' : ''}>
           <div class="stat-label">Cuti Menunggu</div>
-          <div class="stat-value tabular" style="color:${(s.cutiMenunggu || 0) > 0 ? 'var(--warning)' : 'var(--text-main)'};">${esc(s.cutiMenunggu ?? 0)}</div>
-          <div class="stat-sub">Cuti hari ini: ${esc(s.cutiHariIni ?? 0)}</div>
+          <div class="stat-value tabular" style="color:${cutiPendingCount > 0 ? 'var(--warning)' : 'var(--text-main)'};">
+            ${esc(s.cutiMenunggu ?? 0)}
+          </div>
+          <div class="stat-sub">${cutiPendingCount > 0 ? '<span style="color:var(--blue-primary); font-weight:700;">Klik untuk proses →</span> · ' : ''}Cuti hari ini: ${esc(s.cutiHariIni ?? 0)}</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card ${stokMinCount > 0 ? 'stat-card-clickable' : ''}" ${stokMinCount > 0 ? 'id="cardStatStokMin" role="button" tabindex="0" title="Klik untuk membuka halaman stok di bawah minimum"' : ''}>
           <div class="stat-label">Stok di Bawah Min</div>
-          <div class="stat-value tabular" style="color:${(s.stokMenipis || 0) > 0 ? 'var(--danger)' : 'var(--success)'};">${esc(s.stokMenipis ?? 0)}</div>
-          <div class="stat-sub">Proyek terlambat: ${esc(s.proyekTerlambat ?? 0)}</div>
+          <div class="stat-value tabular" style="color:${stokMinCount > 0 ? 'var(--danger)' : 'var(--success)'};">
+            ${esc(s.stokMenipis ?? 0)}
+          </div>
+          <div class="stat-sub">${stokMinCount > 0 ? '<span style="color:var(--blue-primary); font-weight:700;">Klik untuk cek stok →</span> · ' : ''}Proyek terlambat: ${esc(s.proyekTerlambat ?? 0)}</div>
         </div>
         ${Auth.isSupervisor() ? `
         <div class="stat-card">
@@ -915,6 +921,67 @@
           window.open(url, '_blank', 'noopener');
         } else {
           toast('Modul ini belum tersedia.', 'info');
+        }
+      });
+    });
+
+    document.getElementById('cardStatCutiMenunggu')?.addEventListener('click', () => {
+      if (window.MatadorConfig.isAppConfigured('ijin-cuti') && (Auth.isSupervisor() || Auth.getAppRole('ijin-cuti'))) {
+        window.__matadorCutiTargetTab = { tab: 'pengajuan', filterStatus: 'Menunggu' };
+        navigate('#/cuti');
+      } else {
+        toast('Anda belum memiliki akses atau URL Ijin / Cuti belum diatur.', 'warning');
+      }
+    });
+
+    document.getElementById('cardStatStokMin')?.addEventListener('click', async () => {
+      const hasBev = window.MatadorConfig.isAppConfigured('stok-beverage') && (Auth.isSupervisor() || Auth.getAppRole('stok-beverage'));
+      const hasCon = window.MatadorConfig.isAppConfigured('stok-consumable') && (Auth.isSupervisor() || Auth.getAppRole('stok-consumable'));
+      if (hasBev && !hasCon) return navigate('#/stok-beverage');
+      if (!hasBev && hasCon) return navigate('#/stok-consumable');
+      if (!hasBev && !hasCon) {
+        toast('Anda belum memiliki akses atau URL Stok belum diatur.', 'warning');
+        return;
+      }
+
+      const bevCached = Store.get('stok_stok-beverage')?.data;
+      const conCached = Store.get('stok_stok-consumable')?.data;
+      openModal(
+        'Stok di Bawah Minimum',
+        `
+        <p style="margin-top:0; font-size:0.88rem; color:var(--text-muted);">Pilih gudang stok yang ingin dibuka untuk tindak lanjut:</p>
+        <div style="display:grid; gap:10px;">
+          <button type="button" class="btn btn-primary" id="btnGoStokBev" style="justify-content:space-between;">
+            <span>🥤 Stok Beverage</span>
+            <span id="lblCountBev" class="badge" style="background:rgba(255,255,255,0.2); color:#fff;">
+              ${bevCached ? `${esc(bevCached.stokMenipis || 0)} menipis` : 'Memuat...'}
+            </span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btnGoStokCon" style="justify-content:space-between;">
+            <span>📦 Stok Consumable</span>
+            <span id="lblCountCon" class="badge badge-neutral">
+              ${conCached ? `${esc(conCached.stokMenipis || 0)} menipis` : 'Memuat...'}
+            </span>
+          </button>
+        </div>
+        `
+      );
+      document.getElementById('btnGoStokBev')?.addEventListener('click', () => { closeModal(); navigate('#/stok-beverage'); });
+      document.getElementById('btnGoStokCon')?.addEventListener('click', () => { closeModal(); navigate('#/stok-consumable'); });
+
+      Promise.allSettled([
+        callStok('stok-beverage', 'bootstrap', {}),
+        callStok('stok-consumable', 'bootstrap', {})
+      ]).then(([rBev, rCon]) => {
+        if (rBev.status === 'fulfilled' && rBev.value?.success && rBev.value?.data) {
+          Store.set('stok_stok-beverage', rBev.value.data);
+          const el = document.getElementById('lblCountBev');
+          if (el) el.textContent = `${rBev.value.data.stokMenipis || 0} menipis`;
+        }
+        if (rCon.status === 'fulfilled' && rCon.value?.success && rCon.value?.data) {
+          Store.set('stok_stok-consumable', rCon.value.data);
+          const el = document.getElementById('lblCountCon');
+          if (el) el.textContent = `${rCon.value.data.stokMenipis || 0} menipis`;
         }
       });
     });

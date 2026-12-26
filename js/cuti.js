@@ -209,6 +209,7 @@ window.MatadorCuti = (() => {
 
   function renderPengajuanTab(b, role, formatTanggalId) {
     const isSup = role === 'Supervisor';
+    const showAksiCol = isSup || role === 'Leader';
     const curUser = window.MatadorAuth.getUser() || {};
     const s = b.saldoSaya || { jatah: 12, terpakai: 0, sisa: 12 };
     const filtered = (b.pengajuan || []).filter((p) => {
@@ -223,10 +224,10 @@ window.MatadorCuti = (() => {
     });
 
     const tableRowsHtml = filtered.length === 0
-      ? `<tr><td colspan="6" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
+      ? `<tr><td colspan="${showAksiCol ? 6 : 5}" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
       : filtered.map((p) => {
         const user = window.MatadorAuth.getUser() || {};
-        const canCancelPending = p.status === 'Menunggu' && (isSup || p.idKaryawan === user.id || p.diajukanOleh === user.id);
+        const canCancelPending = p.status === 'Menunggu' && (isSup || (role === 'Leader' && (p.idKaryawan === user.id || p.diajukanOleh === user.id)));
         const canCancelApproved = p.status === 'Approved' && isSup;
         const onBehalf = p.diajukanOleh && p.diajukanOleh !== p.idKaryawan;
         const tglText = p.tanggalMulai === p.tanggalSelesai
@@ -260,13 +261,15 @@ window.MatadorCuti = (() => {
               ${p.lampiran ? `<div style="margin-top:4px;"><a href="${esc(p.lampiran)}" target="_blank" rel="noopener" style="font-size:0.76rem; font-weight:700; color:var(--blue-primary);">📎 Lampiran</a></div>` : ''}
             </td>
             <td>${statusBadge(p.status)}</td>
-            <td class="no-print sticky-col-right" style="white-space:nowrap;">
-              <div style="display:flex; gap:6px; flex-wrap:nowrap;">
-                ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses</button>` : ''}
-                ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
-                ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan</button>` : ''}
-              </div>
-            </td>
+            ${showAksiCol ? `
+              <td class="no-print sticky-col-right" style="white-space:nowrap;">
+                <div style="display:flex; gap:6px; flex-wrap:nowrap;">
+                  ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses</button>` : ''}
+                  ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
+                  ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan</button>` : ''}
+                </div>
+              </td>
+            ` : ''}
           </tr>
         `;
       }).join('');
@@ -276,7 +279,7 @@ window.MatadorCuti = (() => {
         <table class="table-compact-cuti">
           <thead>
             <tr>
-              <th>Karyawan</th><th>Jenis</th><th>Tanggal</th><th>Alasan</th><th>Status</th><th class="no-print sticky-col-right">Aksi</th>
+              <th>Karyawan</th><th>Jenis</th><th>Tanggal</th><th>Alasan</th><th>Status</th>${showAksiCol ? '<th class="no-print sticky-col-right">Aksi</th>' : ''}
             </tr>
           </thead>
           <tbody>

@@ -2096,8 +2096,8 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="sRad">Radius (meter)</label>
-            <input type="number" id="sRad" class="form-control tabular" min="10" max="100000" value="${esc(s.radius_lokasi_meter || '150')}">
-            <div class="form-hint">Bisa diperluas (misal 5000–50000 m) untuk tugas luar; absen luar radius tetap diizinkan.</div>
+            <input type="number" id="sRad" class="form-control tabular" min="10" max="200" value="${esc(Math.min(200, Math.max(10, Number(s.radius_lokasi_meter || 150))))}">
+            <div class="form-hint">Maksimal 200 meter dari lokasi kantor; absen di luar radius akan diberi peringatan.</div>
           </div>
         </div>
         <button type="submit" class="btn btn-primary" id="btnSaveSet">Simpan Pengaturan</button>
@@ -2121,7 +2121,7 @@
             batas_bentrok_cuti: document.getElementById('sBentrok').value.trim(),
             lokasi_kerja_lat: document.getElementById('sLat').value.trim(),
             lokasi_kerja_lng: document.getElementById('sLng').value.trim(),
-            radius_lokasi_meter: document.getElementById('sRad').value.trim()
+            radius_lokasi_meter: String(Math.min(200, Math.max(10, Math.round(Number(document.getElementById('sRad').value.trim()) || 150))))
           }
         }, { isWrite: true });
         if (!res.success) {

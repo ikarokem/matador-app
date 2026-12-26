@@ -142,8 +142,7 @@ window.MatadorAbsensi = (() => {
 
     if (state.tab === 'absen' && state.lat === null) {
       requestGps(() => {
-        const el = document.getElementById('gpsStatusText');
-        if (el) el.textContent = state.gpsStatus;
+        updateGpsBanner(d);
       });
     }
 
@@ -154,10 +153,59 @@ window.MatadorAbsensi = (() => {
     }
   }
 
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    if ([lat1, lon1, lat2, lon2].some((v) => v === null || v === undefined || v === '' || isNaN(Number(v)))) return null;
+    const R = 6371000;
+    const toRad = (deg) => (Number(deg) * Math.PI) / 180;
+    const dLat = toRad(Number(lat2) - Number(lat1));
+    const dLon = toRad(Number(lon2) - Number(lon1));
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  }
+
+  function getGpsCheckInfo(d) {
+    const lk = (d && d.lokasiKerja) || {};
+    const maxRadius = Math.min(200, Math.max(10, Number(lk.radiusMeter || 150)));
+    const hasOffice = Boolean(lk.lat && lk.lng && !isNaN(Number(lk.lat)) && !isNaN(Number(lk.lng)));
+    const hasGps = state.lat !== null && state.lng !== null && !isNaN(Number(state.lat)) && !isNaN(Number(state.lng));
+    if (!hasGps || !hasOffice) {
+      return { cls: 'alert-info', text: state.gpsStatus, outside: false, meters: null, maxRadius };
+    }
+    const meters = haversineMeters(state.lat, state.lng, lk.lat, lk.lng);
+    if (meters > maxRadius) {
+      return {
+        cls: 'alert-danger',
+        text: `⚠️ PERINGATAN: Anda berada di luar lokasi kantor (${meters} m dari kantor, batas maksimal ${maxRadius} m).`,
+        outside: true,
+        meters,
+        maxRadius
+      };
+    }
+    return {
+      cls: 'alert-success',
+      text: `✓ Lokasi sesuai: ${meters} m dari kantor (batas maksimal ${maxRadius} m).`,
+      outside: false,
+      meters,
+      maxRadius
+    };
+  }
+
+  function updateGpsBanner(d) {
+    const box = document.getElementById('gpsStatusBox');
+    const txt = document.getElementById('gpsStatusText');
+    if (!box || !txt) return;
+    const info = getGpsCheckInfo(d);
+    box.className = `alert ${info.cls}`;
+    txt.textContent = info.text;
+  }
+
   function renderAbsenTab(d, formatTanggalId) {
     const h = d.hariIniSaya;
     const sudahMasuk = Boolean(h && h.jamMasuk);
     const sudahPulang = Boolean(h && h.jamPulang);
+    const gpsInfo = getGpsCheckInfo(d);
+    const isOutRecorded = Boolean(h && String(h.jarak || '').indexOf('Di luar radius') !== -1);
 
     return `
       <div class="card" style="max-width:560px;">
@@ -166,8 +214,8 @@ window.MatadorAbsensi = (() => {
           <span class="badge badge-manual">MANUAL/BACKUP</span>
         </div>
 
-        <div class="alert alert-info" id="gpsStatusBox" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span id="gpsStatusText">${esc(state.gpsStatus)}</span>
+        <div class="alert ${gpsInfo.cls}" id="gpsStatusBox" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span id="gpsStatusText">${esc(gpsInfo.text)}</span>
           <button type="button" class="btn btn-secondary btn-sm" id="btnRetryGps">📍 Lokasi</button>
         </div>
 
@@ -177,7 +225,6 @@ window.MatadorAbsensi = (() => {
             <option value="">-- Pilih Alasan --</option>
             <option value="lupa absen">Lupa absen di mesin</option>
             <option value="mesin rusak">Mesin fingerprint bermasalah / rusak</option>
-            <option value="tugas luar">Tugas luar / lapangan</option>
           </select>
         </div>
 
@@ -197,6 +244,7 @@ window.MatadorAbsensi = (() => {
 
         ${h ? `
           <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); font-size:0.85rem; color:var(--text-muted);">
+            ${isOutRecorded ? `<div class="alert alert-warning" style="margin-bottom:8px;">⚠️ Peringatan: Absen hari ini tercatat berada <strong>di luar radius lokasi kantor</strong>.</div>` : ''}
             <div><strong>Status hari ini:</strong> <span class="badge badge-manual">${esc(h.sumber)}</span> · Alasan: ${esc(h.alasan)}</div>
             <div>Jarak: ${esc(h.jarak || '-')} ${h.diverifikasiOleh ? `· <span class="badge badge-success">Terverifikasi (${esc(h.diverifikasiOleh)})</span>` : ''}</div>
           </div>
@@ -728,14 +776,14 @@ window.MatadorAbsensi = (() => {
   function bindTabEvents(deps, d) {
     document.getElementById('btnRetryGps')?.addEventListener('click', () => {
       requestGps(() => {
-        const el = document.getElementById('gpsStatusText');
-        if (el) el.textContent = state.gpsStatus;
+        updateGpsBanner(d);
       });
     });
 
     const submitAbsen = async (tipe) => {
       const alasan = document.getElementById('absAlasan').value;
       if (!alasan) return deps.toast('Pilih alasan absen manual terlebih dahulu.', 'warning');
+      const gpsInfo = getGpsCheckInfo(d);
       const btn = document.getElementById(tipe === 'MASUK' ? 'btnAbsMasuk' : 'btnAbsPulang');
       btn.disabled = true;
       try {
@@ -749,7 +797,14 @@ window.MatadorAbsensi = (() => {
           btn.disabled = false;
           return;
         }
-        deps.toast(res.message, 'success');
+        const isOutside = Boolean((res.data && res.data.outsideRadius) || gpsInfo.outside);
+        if (isOutside) {
+          const distLabel = (res.data && res.data.distanceMeters !== undefined) ? res.data.distanceMeters : gpsInfo.meters;
+          const maxLabel = (res.data && res.data.maxRadius !== undefined) ? res.data.maxRadius : gpsInfo.maxRadius;
+          deps.toast(`⚠️ Peringatan: Anda berada di luar lokasi kantor (${distLabel} m, batas maks ${maxLabel} m). Absen dicatat dengan penanda luar lokasi.`, 'warning');
+        } else {
+          deps.toast(res.message, 'success');
+        }
         fetchData(deps, false);
       } catch (err) {
         deps.toast(err.message, 'danger');

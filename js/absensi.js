@@ -209,10 +209,12 @@ window.MatadorAbsensi = (() => {
     const canVerify = d.role === 'Supervisor' || d.role === 'Leader';
     const isSup = d.role === 'Supervisor';
     return `
-      <div class="toolbar no-print">
-        <button type="button" class="btn btn-secondary btn-sm" id="btnExportAbsCsv">⬇️ Ekspor CSV</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnPrintAbs">🖨️ PDF</button>
-      </div>
+      ${canVerify ? `
+        <div class="toolbar no-print">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExportAbsCsv">⬇️ Ekspor CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPrintAbs">🖨️ PDF</button>
+        </div>
+      ` : ''}
       <div class="table-wrap">
         <table>
           <thead>

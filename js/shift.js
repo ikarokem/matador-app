@@ -100,8 +100,10 @@ window.MatadorShift = (() => {
         <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
           ${canEdit ? `<button type="button" class="btn btn-secondary btn-sm" id="btnCopyPrevWeek">📋 Salin Minggu Lalu</button>` : ''}
           ${isSup ? `<button type="button" class="btn btn-secondary btn-sm" id="btnManageKodeShift">⚙️ Kode Shift</button>` : ''}
-          <button type="button" class="btn btn-secondary btn-sm" id="btnExportShiftCsv">⬇️ CSV</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnPrintShift">🖨️ PDF</button>
+          ${canEdit ? `
+            <button type="button" class="btn btn-secondary btn-sm" id="btnExportShiftCsv">⬇️ CSV</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPrintShift">🖨️ PDF</button>
+          ` : ''}
           <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshShift">↻</button>
         </div>
       </div>
@@ -229,8 +231,8 @@ window.MatadorShift = (() => {
     document.getElementById('btnCopyPrevWeek')?.addEventListener('click', () => copyPrevPeriod(deps));
     document.getElementById('btnManageKodeShift')?.addEventListener('click', () => showKodeShiftModal(deps, d));
     document.getElementById('btnRefreshShift').addEventListener('click', () => fetchData(deps, true));
-    document.getElementById('btnPrintShift').addEventListener('click', () => window.print());
-    document.getElementById('btnExportShiftCsv').addEventListener('click', () => {
+    document.getElementById('btnPrintShift')?.addEventListener('click', () => window.print());
+    document.getElementById('btnExportShiftCsv')?.addEventListener('click', () => {
       const headers = ['ID Karyawan', 'Nama', 'Divisi', ...dates];
       const rows = displayedKaryawan.map((k) => [
         k.id, k.nama, k.divisi,

@@ -479,6 +479,18 @@ h1, h2, h3, h4, .brand-title {
   border-color: var(--border-color);
 }
 
+.btn-secondary.btn-tab-active {
+  background: var(--blue-light);
+  color: var(--blue-primary);
+  border-color: var(--blue-primary);
+}
+
+[data-theme="dark"] .btn-secondary.btn-tab-active {
+  background: rgba(59, 130, 246, 0.25);
+  color: #EFF6FF;
+  border-color: #60A5FA;
+}
+
 .btn-danger {
   background: var(--danger);
   color: #FFFFFF;

@@ -17,7 +17,7 @@ window.MatadorCuti = (() => {
 
   const state = {
     userId: '',
-    tab: 'pengajuan', // 'pengajuan' | 'kalender' | 'rekap' | 'laporan'
+    tab: '', // 'pengajuan' (Riwayat) | 'kalender' | 'rekap' | 'laporan'
     bootstrap: null,
     filterStatus: 'Menunggu',
     filterJenis: '',
@@ -122,14 +122,7 @@ window.MatadorCuti = (() => {
       state.userId = curUserId;
       state.bootstrap = null;
       state.rekapData = null;
-      state.tab = 'pengajuan';
-    }
-    if (window.__matadorCutiTargetTab) {
-      state.tab = window.__matadorCutiTargetTab.tab || 'pengajuan';
-      if (window.__matadorCutiTargetTab.filterStatus !== undefined) {
-        state.filterStatus = window.__matadorCutiTargetTab.filterStatus;
-      }
-      window.__matadorCutiTargetTab = null;
+      state.tab = '';
     }
     const cached = Store.get('cuti_bootstrap');
     if (cached && cached.data && !state.bootstrap) {
@@ -146,17 +139,23 @@ window.MatadorCuti = (() => {
 
     const role = b.role || Auth.getAppRole('ijin-cuti');
     const canSeeTeam = role === 'Supervisor' || role === 'Leader';
+    if (window.__matadorCutiTargetTab) {
+      state.tab = window.__matadorCutiTargetTab.tab || 'pengajuan';
+      if (window.__matadorCutiTargetTab.filterStatus !== undefined) {
+        state.filterStatus = window.__matadorCutiTargetTab.filterStatus;
+      }
+      window.__matadorCutiTargetTab = null;
+    } else if (!state.tab) {
+      state.tab = role === 'Supervisor' ? 'kalender' : 'pengajuan';
+    }
 
-    const tabsHtml = `
+    const tabsHtml = canSeeTeam ? `
       <div class="tab-bar no-print">
-        <button type="button" class="tab-btn ${state.tab === 'pengajuan' ? 'active' : ''}" data-cuti-tab="pengajuan">Pengajuan</button>
-        ${canSeeTeam ? `
-          <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
-          <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Kuota</button>
-          <button type="button" class="tab-btn ${state.tab === 'laporan' ? 'active' : ''}" data-cuti-tab="laporan">Rekap</button>
-        ` : ''}
+        <button type="button" class="tab-btn ${state.tab === 'kalender' ? 'active' : ''}" data-cuti-tab="kalender">Kalender Tim</button>
+        <button type="button" class="tab-btn ${state.tab === 'rekap' ? 'active' : ''}" data-cuti-tab="rekap">Kuota</button>
+        <button type="button" class="tab-btn ${state.tab === 'laporan' ? 'active' : ''}" data-cuti-tab="laporan">Rekap</button>
       </div>
-    `;
+    ` : '';
 
     let tabBody = '';
     if (state.tab === 'kalender' && canSeeTeam) {
@@ -177,8 +176,9 @@ window.MatadorCuti = (() => {
             Hak Anda: <span class="badge badge-blue">${esc(role || 'Karyawan')}</span> · Tahun ${esc(b.tahun)}
           </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <button type="button" class="btn btn-primary" id="btnAjukanCuti">+ Ajukan Ijin / Cuti</button>
+          <button type="button" class="btn btn-secondary ${state.tab === 'pengajuan' ? 'btn-tab-active' : ''}" data-cuti-tab="pengajuan" id="btnTabRiwayat">Riwayat</button>
           <button type="button" class="btn btn-secondary btn-icon" id="btnRefreshCuti" title="Segarkan">↻</button>
         </div>
       </div>

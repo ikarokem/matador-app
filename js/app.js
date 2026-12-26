@@ -817,10 +817,24 @@
       'monitoring-project': '#/project'
     };
 
-    const appsHtml = apps.length === 0
+    const APP_DISPLAY_ORDER = {
+      'ijin-cuti': 1,
+      'absensi-backup': 2,
+      'jadwal-shift': 3,
+      'data-karyawan': 4,
+      'stok-beverage': 5,
+      'stok-consumable': 6,
+      'petty-cash': 7,
+      'monitoring-project': 8
+    };
+    const sortedApps = apps.slice().sort((a, b) =>
+      (APP_DISPLAY_ORDER[a.kode] || 99) - (APP_DISPLAY_ORDER[b.kode] || 99)
+    );
+
+    const appsHtml = sortedApps.length === 0
       ? `<div class="card"><p style="margin:0; color:var(--text-muted);">Belum ada aplikasi yang diberikan kepada akun Anda. Hubungi Supervisor.</p></div>`
       : `<div class="grid-apps">
-          ${apps.map((app) => {
+          ${sortedApps.map((app) => {
             const configured = window.MatadorConfig.isAppConfigured(app.kode);
             const isActive = Boolean(ROUTE_BY_APP[app.kode]) && configured;
             const badgeStatus = isActive

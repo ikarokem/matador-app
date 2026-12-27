@@ -305,8 +305,8 @@ window.MatadorExport = (() => {
         `<col min="11" max="11" width="10" customWidth="1"/>` +
         `</cols>` +
         `<sheetData>${rowXmls.join('')}</sheetData>` +
-        `<mergeCells count="1"><mergeCell ref="A1:K1"/></mergeCells>` +
         `<autoFilter ref="A24:K${lastDataRow}"/>` +
+        `<mergeCells count="1"><mergeCell ref="A1:K1"/></mergeCells>` +
         `<drawing r:id="rId1"/>` +
         `</worksheet>`;
 
@@ -477,7 +477,7 @@ window.MatadorExport = (() => {
       a.href = url;
       a.download = filename;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
       return;
     } catch (zipErr) {
       // Fallback ke SheetJS standar jika JSZip tidak dapat dimuat

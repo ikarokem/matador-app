@@ -201,7 +201,10 @@ window.MatadorExport = (() => {
   async function exportRekapCutiXlsx(rows, filename = 'Rekap_Cuti_Matador.xlsx', opts = {}) {
     const companyUpper = String(opts.companyName || '').trim().toUpperCase();
     const titleText = companyUpper ? `REKAP ABSEN KARYAWAN ${companyUpper}` : 'REKAP ABSEN KARYAWAN';
-    const periodeLabel = opts.bulan ? `Periode Bulan: ${opts.bulan}` : `Periode Tahun: ${opts.tahun || new Date().getFullYear()}`;
+    const now = new Date();
+    const defYr = (now.getMonth() + 1 >= 6) ? now.getFullYear() : now.getFullYear() - 1;
+    const yrStart = Number(opts.tahun || defYr);
+    const periodeLabel = opts.periodeLabel || (opts.bulan ? `Periode Bulan: ${opts.bulan}` : `Periode Tahunan: Jun ${yrStart} - Mei ${yrStart + 1}`);
     const sortedRows = (rows || []).slice().sort((a, b) =>
       String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' }) ||
       String(a.id || '').localeCompare(String(b.id || ''))
@@ -210,13 +213,23 @@ window.MatadorExport = (() => {
     const namaBulanDefault = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     let trendRows = Array.isArray(opts.monthlyTrend) && opts.monthlyTrend.length > 0 ? opts.monthlyTrend : null;
     if (!trendRows) {
-      const now = new Date();
       trendRows = [];
-      for (let m = 5; m >= 0; m--) {
-        const dt = new Date(now.getFullYear(), now.getMonth() - m, 1);
-        trendRows.push({ label: namaBulanDefault[dt.getMonth()], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+      const nowYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const periodEndYm = `${yrStart + 1}-05`;
+      const endYm = nowYm > periodEndYm ? periodEndYm : nowYm;
+      let curY = yrStart;
+      let curM = 6;
+      for (let i = 0; i < 12; i++) {
+        const ym = `${curY}-${String(curM).padStart(2, '0')}`;
+        if (ym > endYm && i > 0) break;
+        trendRows.push({ bulan: ym, label: namaBulanDefault[curM - 1], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+        curM++;
+        if (curM > 12) { curM = 1; curY++; }
       }
     }
+    const firstLbl = String((trendRows[0] && trendRows[0].label) || 'Jun').toUpperCase();
+    const lastLbl = String((trendRows[trendRows.length - 1] && trendRows[trendRows.length - 1].label) || 'Mei').toUpperCase();
+    const trendRangeLabel = trendRows.length > 1 ? `${firstLbl} - ${lastLbl} (${trendRows.length} BULAN)` : firstLbl;
 
     try {
       const JSZip = await loadJsZip();
@@ -240,7 +253,7 @@ window.MatadorExport = (() => {
       rowXmls.push(`<row r="1" ht="30" customHeight="1">${r1Cols.map((c, idx) =>
         idx === 0 ? inlineCell('A1', 1, titleText) : `<c r="${c}1" s="1"/>`
       ).join('')}</row>`);
-      rowXmls.push(`<row r="14" ht="18" customHeight="1">${inlineCell('A14', 18, periodeLabel)}</row>`);
+      rowXmls.push(`<row r="23" ht="18" customHeight="1">${inlineCell('A23', 18, periodeLabel)}</row>`);
 
       // Baris 24: Header Tabel Utama A24:K24
       rowXmls.push(
@@ -329,7 +342,7 @@ window.MatadorExport = (() => {
 
       const s2Rows = [];
       s2Rows.push(`<row r="1" ht="28" customHeight="1">${['A', 'B', 'C', 'D', 'E', 'F'].map((c, idx) =>
-        idx === 0 ? inlineCell('A1', 1, 'REKAP BULANAN TREN HARI ABSENSI (6 BULAN)') : `<c r="${c}1" s="1"/>`
+        idx === 0 ? inlineCell('A1', 1, `REKAP BULANAN TREN HARI ABSENSI (${trendRangeLabel})`) : `<c r="${c}1" s="1"/>`
       ).join('')}</row>`);
       s2Rows.push(
         `<row r="2" ht="22" customHeight="1">` +
@@ -466,7 +479,7 @@ window.MatadorExport = (() => {
         `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
         `<c:roundedCorners val="0"/>` +
         `<c:chart>` +
-        `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="id-ID" sz="1200" b="1"/><a:t>TREN HARI ABSENSI (6 BULAN)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
+        `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="id-ID" sz="1200" b="1"/><a:t>TREN HARI ABSENSI (${xmlEsc(trendRangeLabel)})</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
         `<c:autoTitleDeleted val="0"/>` +
         `<c:plotArea>` +
         `<c:layout/>` +
@@ -494,8 +507,8 @@ window.MatadorExport = (() => {
       const boxShapes = [];
       const colWidthsEmu = [540000, 680000, 680000, 680000, 680000];
       const colLeftsEmu = [0, 560000, 1260000, 1960000, 2660000];
-      const rowH = 240000;
-      const rowGap = 20000;
+      const rowH = 210000;
+      const rowGap = 18600;
       const addBox = (colIdx, rowIdx, text, fillHex, isBold, align) => {
         const sid = shapeId++;
         const x = colLeftsEmu[colIdx];
@@ -554,7 +567,7 @@ window.MatadorExport = (() => {
         `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
         `<xdr:twoCellAnchor>` +
         `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>60000</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>90000</xdr:rowOff></xdr:from>` +
-        `<xdr:to><xdr:col>2</xdr:col><xdr:colOff>2050000</xdr:colOff><xdr:row>${totRowIdx + 3}</xdr:row><xdr:rowOff>90000</xdr:rowOff></xdr:to>` +
+        `<xdr:to><xdr:col>2</xdr:col><xdr:colOff>2050000</xdr:colOff><xdr:row>${totRowIdx + 2}</xdr:row><xdr:rowOff>90000</xdr:rowOff></xdr:to>` +
         `<xdr:grpSp>` +
         `<xdr:nvGrpSpPr><xdr:cNvPr id="5" name="RekapBulananGroup"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>` +
         `<xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${totalGrpW}" cy="${totalGrpH}"/><a:chOff x="0" y="0"/><a:chExt cx="${totalGrpW}" cy="${totalGrpH}"/></a:xfrm></xdr:grpSpPr>` +

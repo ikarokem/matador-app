@@ -56,17 +56,22 @@ window.MatadorCuti = (() => {
     return 'cal-jenis-ijin';
   }
 
+  function getDefaultPeriodeTahun() {
+    const now = new Date();
+    return (now.getMonth() + 1 >= 6) ? now.getFullYear() : now.getFullYear() - 1;
+  }
+
+  function formatPeriodeLabel(tahun) {
+    const y = Number(tahun || getDefaultPeriodeTahun());
+    return `Jun ${y} – Mei ${y + 1}`;
+  }
+
   function getDefaultLapRange(b) {
-    const yr = String((b && b.tahun) || new Date().getFullYear());
-    let dari = `${yr}-01-01`;
-    let sampai = `${yr}-12-31`;
-    ((b && b.pengajuan) || []).forEach((p) => {
-      const m = String(p.tanggalMulai || '');
-      const s = String(p.tanggalSelesai || p.tanggalMulai || '');
-      if (m && m < dari) dari = m;
-      if (s && s > sampai) sampai = s;
-    });
-    return { dari, sampai };
+    const yr = Number((b && b.tahun) || getDefaultPeriodeTahun());
+    return {
+      dari: `${yr}-06-01`,
+      sampai: `${yr + 1}-05-31`
+    };
   }
 
   async function compressImageIfNeeded(file) {
@@ -131,7 +136,7 @@ window.MatadorCuti = (() => {
 
     const b = state.bootstrap || {
       role: Auth.getAppRole('ijin-cuti'),
-      tahun: new Date().getFullYear(),
+      tahun: getDefaultPeriodeTahun(),
       saldoSaya: { jatah: 12, terpakai: 0, sisa: 12 },
       teamMembers: [],
       pengajuan: []
@@ -173,7 +178,7 @@ window.MatadorCuti = (() => {
         <div>
           <h1 style="font-size:1.35rem;">Ijin / Cuti</h1>
           <div style="font-size:0.85rem; color:var(--text-muted);">
-            Hak Anda: <span class="badge badge-blue">${esc(role || 'Karyawan')}</span> · Tahun ${esc(b.tahun)}
+            Hak Anda: <span class="badge badge-blue">${esc(role || 'Karyawan')}</span> · Periode ${esc(formatPeriodeLabel(b.tahun))}
           </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -292,7 +297,7 @@ window.MatadorCuti = (() => {
     return `
       <div class="grid-stats" style="grid-template-columns:repeat(3, 1fr);">
         <div class="stat-card">
-          <div class="stat-label">Jatah Cuti (${esc(s.tahun)})</div>
+          <div class="stat-label">Jatah Cuti (${esc(formatPeriodeLabel(s.tahun || b.tahun))})</div>
           <div class="stat-value tabular">${esc(s.jatah)} <span style="font-size:0.85rem; font-weight:500;">hari</span></div>
         </div>
         <div class="stat-card">
@@ -461,7 +466,7 @@ window.MatadorCuti = (() => {
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnMuatRekap">Terapkan Bulan</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnResetRekapBulan">1 Tahun Penuh</button>
-        <span class="badge ${state.rekapBulan ? 'badge-blue' : 'badge-neutral'}">${state.rekapBulan ? `Filter: ${esc(state.rekapBulan)}` : `Aktif: Tahun ${esc(b.tahun)}`}</span>
+        <span class="badge ${state.rekapBulan ? 'badge-blue' : 'badge-neutral'}">${state.rekapBulan ? `Filter: ${esc(state.rekapBulan)}` : `Aktif: ${esc(formatPeriodeLabel(b.tahun))}`}</span>
         <button type="button" class="btn btn-secondary btn-sm" id="btnExportRekapXlsx">⬇️ Excel (.xlsx)</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPrintRekap">🖨️ PDF</button>
       </div>
@@ -567,13 +572,38 @@ window.MatadorCuti = (() => {
       const companyName = (window.MatadorAuth && window.MatadorAuth.getPublicSettings && window.MatadorAuth.getPublicSettings().namaPerusahaan) || '';
       const namaBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
       const nowDt = new Date();
-      const refYm = state.rekapBulan || `${b.tahun || nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, '0')}`;
-      const [refY, refM] = refYm.split('-').map(Number);
+      const nowYm = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, '0')}`;
+      let periodStartYear;
+      if (state.rekapBulan && /^\d{4}-\d{2}$/.test(state.rekapBulan)) {
+        const [ry, rm] = state.rekapBulan.split('-').map(Number);
+        periodStartYear = rm >= 6 ? ry : ry - 1;
+      } else {
+        periodStartYear = Number(b.tahun || getDefaultPeriodeTahun());
+      }
+      const periodStartYm = `${periodStartYear}-06`;
+      const periodEndYm = `${periodStartYear + 1}-05`;
+
+      let endYm;
+      if (state.rekapBulan && /^\d{4}-\d{2}$/.test(state.rekapBulan)) {
+        endYm = state.rekapBulan;
+      } else {
+        endYm = nowYm > periodEndYm ? periodEndYm : (nowYm < periodStartYm ? periodStartYm : nowYm);
+        (b.pengajuan || []).forEach((p) => {
+          if (p.status !== 'Approved' || !p.tanggalMulai) return;
+          const ym = String(p.tanggalMulai).slice(0, 7);
+          if (ym >= periodStartYm && ym <= periodEndYm && ym > endYm) endYm = ym;
+        });
+      }
+
       const monthlyTrend = [];
-      for (let m = 5; m >= 0; m--) {
-        const dt = new Date(refY || nowDt.getFullYear(), (refM ? refM - 1 : nowDt.getMonth()) - m, 1);
-        const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
-        monthlyTrend.push({ bulan: ym, label: namaBulan[dt.getMonth()], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+      let curY = periodStartYear;
+      let curM = 6;
+      for (let i = 0; i < 12; i++) {
+        const ym = `${curY}-${String(curM).padStart(2, '0')}`;
+        if (ym > endYm) break;
+        monthlyTrend.push({ bulan: ym, label: namaBulan[curM - 1], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+        curM++;
+        if (curM > 12) { curM = 1; curY++; }
       }
       (b.pengajuan || []).forEach((p) => {
         if (p.status !== 'Approved' || !p.tanggalMulai) return;
@@ -587,10 +617,14 @@ window.MatadorCuti = (() => {
         else slot.cuti += h;
       });
       try {
-        await deps.Export.exportRekapCutiXlsx(items, `Rekap_Absen_Karyawan_${state.rekapBulan || b.tahun}.xlsx`, {
+        const periodeText = state.rekapBulan
+          ? `Periode Bulan: ${state.rekapBulan}`
+          : `Periode Tahunan: Jun ${periodStartYear} - Mei ${periodStartYear + 1}`;
+        await deps.Export.exportRekapCutiXlsx(items, `Rekap_Absen_Karyawan_${state.rekapBulan || `${periodStartYear}-${periodStartYear + 1}`}.xlsx`, {
           companyName,
-          tahun: b.tahun,
+          tahun: periodStartYear,
           bulan: state.rekapBulan,
+          periodeLabel: periodeText,
           monthlyTrend
         });
         deps.toast('Rekap Excel berhasil diunduh (ID bertipe teks).', 'success');
@@ -1077,7 +1111,11 @@ window.MatadorCuti = (() => {
           return String(p.tanggalMulai || '').slice(0, 7) === bulanFilter ||
             String(p.tanggalSelesai || '').slice(0, 7) === bulanFilter;
         }
-        return String(p.tanggalMulai || '').slice(0, 4) === tahunFilter;
+        const yrNum = Number(tahunFilter || getDefaultPeriodeTahun());
+        const startIso = `${yrNum}-06-01`;
+        const endIso = `${yrNum + 1}-05-31`;
+        const tgl = String(p.tanggalMulai || '');
+        return tgl >= startIso && tgl <= endIso;
       });
     }
 
@@ -1088,7 +1126,7 @@ window.MatadorCuti = (() => {
 
     const totalHariFilter = daftar.reduce((acc, p) => acc + Number(p.jumlahHari || 0), 0);
     const labelJenis = jenis === 'ALL' ? 'Semua Jenis' : jenis;
-    const periodeText = bulanFilter ? `Bulan ${bulanFilter}` : `Tahun ${tahunFilter}`;
+    const periodeText = bulanFilter ? `Bulan ${bulanFilter}` : `Periode ${formatPeriodeLabel(tahunFilter)}`;
 
     openModal(
       `Riwayat ${labelJenis} — ${r.nama}`,
@@ -1145,7 +1183,7 @@ window.MatadorCuti = (() => {
       `
       <form id="adjSaldoForm">
         <div class="form-group">
-          <label class="form-label" for="adjJatah">Jatah Cuti Tahun ${esc(item.tahun)} (Hari)</label>
+          <label class="form-label" for="adjJatah">Jatah Cuti Periode ${esc(formatPeriodeLabel(item.tahun))} (Hari)</label>
           <input type="number" id="adjJatah" class="form-control tabular" min="0" max="60" value="${esc(item.jatah)}" required>
         </div>
         <button type="submit" class="btn btn-primary" id="btnSaveAdj" style="width:100%;">Simpan Jatah Cuti</button>

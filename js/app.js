@@ -721,10 +721,13 @@
       const bottom = 162;
       const plotW = right - left;
       const plotH = bottom - top;
-      const groupW = plotW / Math.max(1, trenNormalized.length);
-      const barW = 14;
-      const barGap = 3;
+      const count = Math.max(1, trenNormalized.length);
+      const groupW = plotW / count;
+      const barGap = count > 8 ? 1.5 : (count > 6 ? 2 : 3);
+      const barW = Math.min(14, Math.max(5.5, Math.floor((groupW - 8 - (trenSeries.length - 1) * barGap) / trenSeries.length)));
       const groupBarsW = trenSeries.length * barW + (trenSeries.length - 1) * barGap;
+      const valFontSize = count > 8 ? '8.5' : (count > 6 ? '9.5' : '10.5');
+      const lblFontSize = count > 9 ? '10' : '11.5';
 
       let grid = '';
       for (let i = 0; i <= 4; i++) {
@@ -747,10 +750,10 @@
             <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="3" fill="${sr.color}" opacity="${val > 0 ? '1' : '0.22'}">
               <title>${esc(m.label)} · ${esc(sr.label)}: ${esc(val)} hari</title>
             </rect>
-            ${val > 0 ? `<text x="${cx.toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="800">${esc(val)}</text>` : ''}
+            ${val > 0 ? `<text x="${cx.toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="${valFontSize}" font-weight="800">${esc(val)}</text>` : ''}
           `;
         });
-        bars += `<text x="${gCenter.toFixed(1)}" y="${(bottom + 18).toFixed(1)}" text-anchor="middle" fill="var(--text-muted)" font-size="11.5" font-weight="700">${esc(m.label)}</text>`;
+        bars += `<text x="${gCenter.toFixed(1)}" y="${(bottom + 18).toFixed(1)}" text-anchor="middle" fill="var(--text-muted)" font-size="${lblFontSize}" font-weight="700">${esc(m.label)}</text>`;
       });
 
       return `
@@ -768,7 +771,7 @@
         ${trenNormalized.length > 0 ? `
           <div class="card" style="margin:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-              <h3 style="font-size:1rem;">Tren Hari Absensi (6 Bulan)</h3>
+              <h3 style="font-size:1rem;">Tren Hari Absensi (${trenNormalized.length > 1 ? `${esc(trenNormalized[0].label)} – ${esc(trenNormalized[trenNormalized.length - 1].label)}` : `${trenNormalized.length} Bulan`})</h3>
               <span class="badge badge-blue">Ijin/Cuti</span>
             </div>
             ${renderTren6BulanSvg()}

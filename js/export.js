@@ -201,11 +201,22 @@ window.MatadorExport = (() => {
   async function exportRekapCutiXlsx(rows, filename = 'Rekap_Cuti_Matador.xlsx', opts = {}) {
     const companyUpper = String(opts.companyName || '').trim().toUpperCase();
     const titleText = companyUpper ? `REKAP ABSEN KARYAWAN ${companyUpper}` : 'REKAP ABSEN KARYAWAN';
-    const periodeLabel = opts.bulan ? `Bulan: ${opts.bulan}` : `Tahun: ${opts.tahun || new Date().getFullYear()}`;
+    const periodeLabel = opts.bulan ? `Periode Bulan: ${opts.bulan}` : `Periode Tahun: ${opts.tahun || new Date().getFullYear()}`;
     const sortedRows = (rows || []).slice().sort((a, b) =>
       String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' }) ||
       String(a.id || '').localeCompare(String(b.id || ''))
     );
+
+    const namaBulanDefault = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    let trendRows = Array.isArray(opts.monthlyTrend) && opts.monthlyTrend.length > 0 ? opts.monthlyTrend : null;
+    if (!trendRows) {
+      const now = new Date();
+      trendRows = [];
+      for (let m = 5; m >= 0; m--) {
+        const dt = new Date(now.getFullYear(), now.getMonth() - m, 1);
+        trendRows.push({ label: namaBulanDefault[dt.getMonth()], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+      }
+    }
 
     try {
       const JSZip = await loadJsZip();
@@ -213,10 +224,6 @@ window.MatadorExport = (() => {
 
       const startDataRow = 25;
       const lastDataRow = startDataRow + Math.max(1, sortedRows.length) - 1;
-      const totalCuti = sortedRows.reduce((s, r) => s + Number(r.hariCuti || 0), 0);
-      const totalSakit = sortedRows.reduce((s, r) => s + Number(r.hariSakit || 0), 0);
-      const totalKhusus = sortedRows.reduce((s, r) => s + Number(r.hariKhusus || 0), 0);
-      const totalIjin = sortedRows.reduce((s, r) => s + Number(r.hariIjin || 0), 0);
 
       const inlineCell = (ref, styleIdx, text) =>
         `<c r="${ref}" s="${styleIdx}" t="inlineStr"><is><t>${xmlEsc(text)}</t></is></c>`;
@@ -225,21 +232,15 @@ window.MatadorExport = (() => {
       const formulaCell = (ref, styleIdx, formula, val) =>
         `<c r="${ref}" s="${styleIdx}"><f>${xmlEsc(formula)}</f><v>${Number(val || 0)}</v></c>`;
 
+      // =====================================================================
+      // SHEET 1: RekapCuti (persis format contoh: A1:K1 judul, kiri tabel bulanan, kanan grafik 6 bulan, baris 24+ tabel karyawan)
+      // =====================================================================
       const rowXmls = [];
-
-      // Baris 1: Judul Utama A1:K1 (#44546A)
       const r1Cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
       rowXmls.push(`<row r="1" ht="30" customHeight="1">${r1Cols.map((c, idx) =>
         idx === 0 ? inlineCell('A1', 1, titleText) : `<c r="${c}1" s="1"/>`
       ).join('')}</row>`);
-
-      // Baris 3..8: Ringkasan Total Hari (sumber data grafik D2:K22)
-      rowXmls.push(`<row r="3" ht="22" customHeight="1">${inlineCell('A3', 12, 'KATEGORI')}${inlineCell('B3', 12, 'TOTAL HARI')}</row>`);
-      rowXmls.push(`<row r="4" ht="20" customHeight="1">${inlineCell('A4', 13, 'Cuti (C)')}${formulaCell('B4', 17, `SUM(F${startDataRow}:F${lastDataRow})`, totalCuti)}</row>`);
-      rowXmls.push(`<row r="5" ht="20" customHeight="1">${inlineCell('A5', 14, 'Sakit (S)')}${formulaCell('B5', 17, `SUM(G${startDataRow}:G${lastDataRow})`, totalSakit)}</row>`);
-      rowXmls.push(`<row r="6" ht="20" customHeight="1">${inlineCell('A6', 15, 'Khusus (K)')}${formulaCell('B6', 17, `SUM(H${startDataRow}:H${lastDataRow})`, totalKhusus)}</row>`);
-      rowXmls.push(`<row r="7" ht="20" customHeight="1">${inlineCell('A7', 16, 'Ijin (I)')}${formulaCell('B7', 17, `SUM(I${startDataRow}:I${lastDataRow})`, totalIjin)}</row>`);
-      rowXmls.push(`<row r="9" ht="19" customHeight="1">${inlineCell('A9', 18, periodeLabel)}</row>`);
+      rowXmls.push(`<row r="14" ht="18" customHeight="1">${inlineCell('A14', 18, periodeLabel)}</row>`);
 
       // Baris 24: Header Tabel Utama A24:K24
       rowXmls.push(
@@ -286,7 +287,7 @@ window.MatadorExport = (() => {
         );
       });
 
-      const sheetXml =
+      const sheet1Xml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
         `<sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>` +
@@ -308,6 +309,74 @@ window.MatadorExport = (() => {
         `<autoFilter ref="A24:K${lastDataRow}"/>` +
         `<mergeCells count="1"><mergeCell ref="A1:K1"/></mergeCells>` +
         `<drawing r:id="rId1"/>` +
+        `</worksheet>`;
+
+      // =====================================================================
+      // SHEET 2: RekapBulanan (Tabel Rekap 6 Bulan yang menjadi sumber Grafik Tren)
+      // =====================================================================
+      const tStartRow = 3;
+      const tLastRow = tStartRow + trendRows.length - 1;
+      const tTotalRow = tLastRow + 1;
+      const sumC = trendRows.reduce((s, t) => s + Number(t.cuti || 0), 0);
+      const sumS = trendRows.reduce((s, t) => s + Number(t.sakit || 0), 0);
+      const sumK = trendRows.reduce((s, t) => s + Number(t.khusus || 0), 0);
+      const sumI = trendRows.reduce((s, t) => s + Number(t.ijin || 0), 0);
+      const sumAll = sumC + sumS + sumK + sumI;
+
+      const s2Rows = [];
+      s2Rows.push(`<row r="1" ht="28" customHeight="1">${['A', 'B', 'C', 'D', 'E', 'F'].map((c, idx) =>
+        idx === 0 ? inlineCell('A1', 1, 'REKAP BULANAN TREN HARI ABSENSI (6 BULAN)') : `<c r="${c}1" s="1"/>`
+      ).join('')}</row>`);
+      s2Rows.push(
+        `<row r="2" ht="22" customHeight="1">` +
+        inlineCell('A2', 2, 'BULAN') +
+        inlineCell('B2', 3, 'CUTI') +
+        inlineCell('C2', 4, 'SAKIT') +
+        inlineCell('D2', 5, 'KHUSUS') +
+        inlineCell('E2', 6, 'IJIN') +
+        inlineCell('F2', 2, 'TOTAL') +
+        `</row>`
+      );
+      trendRows.forEach((t, idx) => {
+        const rn = tStartRow + idx;
+        const vc = Number(t.cuti || 0);
+        const vs = Number(t.sakit || 0);
+        const vk = Number(t.khusus || 0);
+        const vi = Number(t.ijin || 0);
+        s2Rows.push(
+          `<row r="${rn}" ht="20" customHeight="1">` +
+          inlineCell(`A${rn}`, 8, String(t.label || '')) +
+          numCell(`B${rn}`, 7, vc) +
+          numCell(`C${rn}`, 7, vs) +
+          numCell(`D${rn}`, 7, vk) +
+          numCell(`E${rn}`, 7, vi) +
+          formulaCell(`F${rn}`, 12, `SUM(B${rn}:E${rn})`, vc + vs + vk + vi) +
+          `</row>`
+        );
+      });
+      s2Rows.push(
+        `<row r="${tTotalRow}" ht="21" customHeight="1">` +
+        inlineCell(`A${tTotalRow}`, 12, 'TOTAL') +
+        formulaCell(`B${tTotalRow}`, 12, `SUM(B${tStartRow}:B${tLastRow})`, sumC) +
+        formulaCell(`C${tTotalRow}`, 12, `SUM(C${tStartRow}:C${tLastRow})`, sumS) +
+        formulaCell(`D${tTotalRow}`, 12, `SUM(D${tStartRow}:D${tLastRow})`, sumK) +
+        formulaCell(`E${tTotalRow}`, 12, `SUM(E${tStartRow}:E${tLastRow})`, sumI) +
+        formulaCell(`F${tTotalRow}`, 12, `SUM(F${tStartRow}:F${tLastRow})`, sumAll) +
+        `</row>`
+      );
+
+      const sheet2Xml =
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+        `<sheetViews><sheetView workbookViewId="0"/></sheetViews>` +
+        `<sheetFormatPr defaultRowHeight="18"/>` +
+        `<cols>` +
+        `<col min="1" max="1" width="14" customWidth="1"/>` +
+        `<col min="2" max="5" width="12" customWidth="1"/>` +
+        `<col min="6" max="6" width="14" customWidth="1"/>` +
+        `</cols>` +
+        `<sheetData>${s2Rows.join('')}</sheetData>` +
+        `<mergeCells count="1"><mergeCell ref="A1:F1"/></mergeCells>` +
         `</worksheet>`;
 
       const stylesXml =
@@ -356,44 +425,51 @@ window.MatadorExport = (() => {
         `<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 9 Nama & Jabatan text
         `<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 10 C/S/K/I dash format
         `<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 11 SISA %
-        `<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 12 Summary header
-        `<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 13 Summary C
-        `<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 14 Summary S
-        `<xf numFmtId="0" fontId="2" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 15 Summary K
-        `<xf numFmtId="0" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 16 Summary I
-        `<xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 17 Summary value
+        `<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 12 Total bold
+        `<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` +
+        `<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` +
+        `<xf numFmtId="0" fontId="2" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` +
+        `<xf numFmtId="0" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` +
+        `<xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
         `<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 18 Periode label
         `</cellXfs>` +
         `</styleSheet>`;
 
-      const dPtXml = (idx, rgb) =>
-        `<c:dPt><c:idx val="${idx}"/><c:spPr><a:solidFill><a:srgbClr val="${rgb}"/></a:solidFill></c:spPr></c:dPt>`;
+      // Grafik Tren Hari Absensi 6 Bulan (4 seri: CUTI, SAKIT, KHUSUS, IJIN) di D2:K22
+      const catPtsXml = trendRows.map((t, i) => `<c:pt idx="${i}"><c:v>${xmlEsc(t.label)}</c:v></c:pt>`).join('');
+      const buildSerXml = (idx, title, colLet, rgbHex, propKey) => {
+        const numPts = trendRows.map((t, i) => `<c:pt idx="${i}"><c:v>${Number(t[propKey] || 0)}</c:v></c:pt>`).join('');
+        return (
+          `<c:ser>` +
+          `<c:idx val="${idx}"/>` +
+          `<c:order val="${idx}"/>` +
+          `<c:tx><c:strRef><c:f>RekapBulanan!$${colLet}$2</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlEsc(title)}</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
+          `<c:spPr><a:solidFill><a:srgbClr val="${rgbHex}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>` +
+          `<c:invertIfNegative val="0"/>` +
+          `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` +
+          `<c:cat><c:strRef><c:f>RekapBulanan!$A$${tStartRow}:$A$${tLastRow}</c:f><c:strCache><c:ptCount val="${trendRows.length}"/>${catPtsXml}</c:strCache></c:strRef></c:cat>` +
+          `<c:val><c:numRef><c:f>RekapBulanan!$${colLet}$${tStartRow}:$${colLet}$${tLastRow}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${trendRows.length}"/>${numPts}</c:numCache></c:numRef></c:val>` +
+          `</c:ser>`
+        );
+      };
 
       const chartXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
         `<c:roundedCorners val="0"/>` +
         `<c:chart>` +
-        `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="id-ID" sz="1200" b="1"/><a:t>GRAFIK REKAP ABSENSI (HARI)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
+        `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="id-ID" sz="1200" b="1"/><a:t>TREN HARI ABSENSI (6 BULAN)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
         `<c:autoTitleDeleted val="0"/>` +
         `<c:plotArea>` +
         `<c:layout/>` +
         `<c:barChart>` +
         `<c:barDir val="col"/>` +
         `<c:grouping val="clustered"/>` +
-        `<c:varyColors val="1"/>` +
-        `<c:ser>` +
-        `<c:idx val="0"/>` +
-        `<c:order val="0"/>` +
-        `<c:tx><c:v>Total Hari</c:v></c:tx>` +
-        dPtXml(0, '5B9BD5') +
-        dPtXml(1, 'ED7D31') +
-        dPtXml(2, 'FFFF00') +
-        dPtXml(3, '92D050') +
-        `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` +
-        `<c:cat><c:strRef><c:f>RekapCuti!$A$4:$A$7</c:f><c:strCache><c:ptCount val="4"/><c:pt idx="0"><c:v>Cuti (C)</c:v></c:pt><c:pt idx="1"><c:v>Sakit (S)</c:v></c:pt><c:pt idx="2"><c:v>Khusus (K)</c:v></c:pt><c:pt idx="3"><c:v>Ijin (I)</c:v></c:pt></c:strCache></c:strRef></c:cat>` +
-        `<c:val><c:numRef><c:f>RekapCuti!$B$4:$B$7</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="4"/><c:pt idx="0"><c:v>${totalCuti}</c:v></c:pt><c:pt idx="1"><c:v>${totalSakit}</c:v></c:pt><c:pt idx="2"><c:v>${totalKhusus}</c:v></c:pt><c:pt idx="3"><c:v>${totalIjin}</c:v></c:pt></c:numCache></c:numRef></c:val>` +
-        `</c:ser>` +
+        `<c:varyColors val="0"/>` +
+        buildSerXml(0, 'Cuti', 'B', '5B9BD5', 'cuti') +
+        buildSerXml(1, 'Sakit', 'C', 'ED7D31', 'sakit') +
+        buildSerXml(2, 'Khusus', 'D', 'EAB308', 'khusus') +
+        buildSerXml(3, 'Ijin', 'E', '70AD47', 'ijin') +
         `<c:axId val="1001"/>` +
         `<c:axId val="1002"/>` +
         `</c:barChart>` +
@@ -405,14 +481,80 @@ window.MatadorExport = (() => {
         `</c:chart>` +
         `</c:chartSpace>`;
 
+      // Tabel Rekap Bulanan mengambang (Group Shape) di sisi kiri A2:C13 seperti contoh REKAP ABSEN.xlsx
+      let shapeId = 10;
+      const boxShapes = [];
+      const colWidthsEmu = [540000, 680000, 680000, 680000, 680000];
+      const colLeftsEmu = [0, 560000, 1260000, 1960000, 2660000];
+      const rowH = 240000;
+      const rowGap = 20000;
+      const addBox = (colIdx, rowIdx, text, fillHex, isBold, align) => {
+        const sid = shapeId++;
+        const x = colLeftsEmu[colIdx];
+        const y = rowIdx * (rowH + rowGap);
+        const w = colWidthsEmu[colIdx];
+        boxShapes.push(
+          `<xdr:sp macro="" textlink="">` +
+          `<xdr:nvSpPr><xdr:cNvPr id="${sid}" name="Box_${sid}"/><xdr:cNvSpPr/></xdr:nvSpPr>` +
+          `<xdr:spPr>` +
+          `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${rowH}"/></a:xfrm>` +
+          `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+          `<a:solidFill><a:srgbClr val="${fillHex}"/></a:solidFill>` +
+          `<a:ln w="6350"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln>` +
+          `</xdr:spPr>` +
+          `<xdr:txBody>` +
+          `<a:bodyPr vertOverflow="clip" horzOverflow="clip" rtlCol="0" anchor="ctr" lIns="25400" rIns="25400" tIns="12700" bIns="12700"/>` +
+          `<a:lstStyle/>` +
+          `<a:p><a:pPr algn="${align || 'ctr'}"/><a:r><a:rPr lang="id-ID" sz="950" b="${isBold ? '1' : '0'}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:rPr><a:t>${xmlEsc(text)}</a:t></a:r></a:p>` +
+          `</xdr:txBody>` +
+          `</xdr:sp>`
+        );
+      };
+
+      // Header mini-tabel bulanan
+      addBox(0, 0, 'BLN', 'DBDBDB', true, 'ctr');
+      addBox(1, 0, 'CUTI', '9DC3E6', true, 'ctr');
+      addBox(2, 0, 'SAKIT', 'F4B183', true, 'ctr');
+      addBox(3, 0, 'KHUSUS', 'FFFF00', true, 'ctr');
+      addBox(4, 0, 'IJIN', '92D050', true, 'ctr');
+
+      trendRows.forEach((t, rIdx) => {
+        const bg = rIdx % 2 === 1 ? 'F1F5F9' : 'FFFFFF';
+        addBox(0, rIdx + 1, String(t.label || '').toUpperCase(), 'E2E8F0', true, 'ctr');
+        addBox(1, rIdx + 1, String(Number(t.cuti || 0)), bg, false, 'ctr');
+        addBox(2, rIdx + 1, String(Number(t.sakit || 0)), bg, false, 'ctr');
+        addBox(3, rIdx + 1, String(Number(t.khusus || 0)), bg, false, 'ctr');
+        addBox(4, rIdx + 1, String(Number(t.ijin || 0)), bg, false, 'ctr');
+      });
+
+      const totRowIdx = trendRows.length + 1;
+      addBox(0, totRowIdx, 'TOT', 'DBDBDB', true, 'ctr');
+      addBox(1, totRowIdx, String(sumC), 'E8F1FA', true, 'ctr');
+      addBox(2, totRowIdx, String(sumS), 'FDECE0', true, 'ctr');
+      addBox(3, totRowIdx, String(sumK), 'FEF9C3', true, 'ctr');
+      addBox(4, totRowIdx, String(sumI), 'E9F7DF', true, 'ctr');
+
+      const totalGrpW = 3340000;
+      const totalGrpH = (totRowIdx + 1) * (rowH + rowGap);
+
       const drawingXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
         `<xdr:twoCellAnchor>` +
-        `<xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+        `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>60000</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>90000</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>2</xdr:col><xdr:colOff>2050000</xdr:colOff><xdr:row>${totRowIdx + 3}</xdr:row><xdr:rowOff>90000</xdr:rowOff></xdr:to>` +
+        `<xdr:grpSp>` +
+        `<xdr:nvGrpSpPr><xdr:cNvPr id="5" name="RekapBulananGroup"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>` +
+        `<xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${totalGrpW}" cy="${totalGrpH}"/><a:chOff x="0" y="0"/><a:chExt cx="${totalGrpW}" cy="${totalGrpH}"/></a:xfrm></xdr:grpSpPr>` +
+        boxShapes.join('') +
+        `</xdr:grpSp>` +
+        `<xdr:clientData/>` +
+        `</xdr:twoCellAnchor>` +
+        `<xdr:twoCellAnchor>` +
+        `<xdr:from><xdr:col>3</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>60000</xdr:rowOff></xdr:from>` +
         `<xdr:to><xdr:col>11</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>22</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
         `<xdr:graphicFrame macro="">` +
-        `<xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Grafik Rekap"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
+        `<xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Grafik Tren Absensi"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
         `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>` +
         `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
         `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/>` +
@@ -429,6 +571,7 @@ window.MatadorExport = (() => {
         `<Default Extension="xml" ContentType="application/xml"/>` +
         `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
         `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+        `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
         `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
         `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` +
         `<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>` +
@@ -443,7 +586,10 @@ window.MatadorExport = (() => {
       zip.file('xl/workbook.xml',
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-        `<sheets><sheet name="RekapCuti" sheetId="1" r:id="rId1"/></sheets>` +
+        `<sheets>` +
+        `<sheet name="RekapCuti" sheetId="1" r:id="rId1"/>` +
+        `<sheet name="RekapBulanan" sheetId="2" r:id="rId2"/>` +
+        `</sheets>` +
         `<calcPr calcId="191029" fullCalcOnLoad="1"/>` +
         `</workbook>`
       );
@@ -451,11 +597,13 @@ window.MatadorExport = (() => {
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
         `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
+        `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         `</Relationships>`
       );
       zip.file('xl/styles.xml', stylesXml);
-      zip.file('xl/worksheets/sheet1.xml', sheetXml);
+      zip.file('xl/worksheets/sheet1.xml', sheet1Xml);
+      zip.file('xl/worksheets/sheet2.xml', sheet2Xml);
       zip.file('xl/worksheets/_rels/sheet1.xml.rels',
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +

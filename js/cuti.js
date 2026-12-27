@@ -565,11 +565,33 @@ window.MatadorCuti = (() => {
           String(a.id || '').localeCompare(String(c.id || ''))
         );
       const companyName = (window.MatadorAuth && window.MatadorAuth.getPublicSettings && window.MatadorAuth.getPublicSettings().namaPerusahaan) || '';
+      const namaBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const nowDt = new Date();
+      const refYm = state.rekapBulan || `${b.tahun || nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, '0')}`;
+      const [refY, refM] = refYm.split('-').map(Number);
+      const monthlyTrend = [];
+      for (let m = 5; m >= 0; m--) {
+        const dt = new Date(refY || nowDt.getFullYear(), (refM ? refM - 1 : nowDt.getMonth()) - m, 1);
+        const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+        monthlyTrend.push({ bulan: ym, label: namaBulan[dt.getMonth()], cuti: 0, sakit: 0, khusus: 0, ijin: 0 });
+      }
+      (b.pengajuan || []).forEach((p) => {
+        if (p.status !== 'Approved' || !p.tanggalMulai) return;
+        const ym = String(p.tanggalMulai).slice(0, 7);
+        const slot = monthlyTrend.find((x) => x.bulan === ym);
+        if (!slot) return;
+        const h = Number(p.jumlahHari || 1);
+        if (p.jenis === 'Sakit') slot.sakit += h;
+        else if (p.jenis === 'Khusus') slot.khusus += h;
+        else if (p.jenis === 'Ijin') slot.ijin += h;
+        else slot.cuti += h;
+      });
       try {
         await deps.Export.exportRekapCutiXlsx(items, `Rekap_Absen_Karyawan_${state.rekapBulan || b.tahun}.xlsx`, {
           companyName,
           tahun: b.tahun,
-          bulan: state.rekapBulan
+          bulan: state.rekapBulan,
+          monthlyTrend
         });
         deps.toast('Rekap Excel berhasil diunduh (ID bertipe teks).', 'success');
       } catch (err) {

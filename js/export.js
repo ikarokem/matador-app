@@ -267,8 +267,12 @@ window.MatadorExport = (() => {
         const hariS = Number(r.hariSakit || 0);
         const hariK = Number(r.hariKhusus || 0);
         const hariI = Number(r.hariIjin || 0);
-        const sisaVal = jatah - hariC;
+        const hasSisa = r.sisa !== undefined && r.sisa !== null && r.sisa !== '';
+        const sisaVal = hasSisa ? Number(r.sisa) : (jatah - hariC);
         const sisaPct = jatah > 0 ? sisaVal / jatah : 0;
+        const sisaCellXml = (!opts.bulan && sisaVal === (jatah - hariC))
+          ? formulaCell(`J${rowNum}`, 7, `IFERROR((E${rowNum}-F${rowNum}),E${rowNum})`, sisaVal)
+          : numCell(`J${rowNum}`, 7, sisaVal);
 
         rowXmls.push(
           `<row r="${rowNum}" ht="19" customHeight="1">` +
@@ -277,11 +281,11 @@ window.MatadorExport = (() => {
           inlineCell(`C${rowNum}`, 9, String(r.nama || '').toUpperCase()) +
           inlineCell(`D${rowNum}`, 9, String(r.jabatan || '-')) +
           numCell(`E${rowNum}`, 7, jatah) +
-          numCell(`F${rowNum}`, 10, hariC) +
-          numCell(`G${rowNum}`, 10, hariS) +
-          numCell(`H${rowNum}`, 10, hariK) +
-          numCell(`I${rowNum}`, 10, hariI) +
-          formulaCell(`J${rowNum}`, 7, `IFERROR((E${rowNum}-F${rowNum}),E${rowNum})`, sisaVal) +
+          numCell(`F${rowNum}`, hariC > 0 ? 19 : 10, hariC) +
+          numCell(`G${rowNum}`, hariS > 0 ? 20 : 10, hariS) +
+          numCell(`H${rowNum}`, hariK > 0 ? 21 : 10, hariK) +
+          numCell(`I${rowNum}`, hariI > 0 ? 22 : 10, hariI) +
+          sisaCellXml +
           formulaCell(`K${rowNum}`, 11, `IFERROR(J${rowNum}/E${rowNum},0)`, sisaPct) +
           `</row>`
         );
@@ -346,10 +350,10 @@ window.MatadorExport = (() => {
         s2Rows.push(
           `<row r="${rn}" ht="20" customHeight="1">` +
           inlineCell(`A${rn}`, 8, String(t.label || '')) +
-          numCell(`B${rn}`, 7, vc) +
-          numCell(`C${rn}`, 7, vs) +
-          numCell(`D${rn}`, 7, vk) +
-          numCell(`E${rn}`, 7, vi) +
+          numCell(`B${rn}`, vc > 0 ? 19 : 10, vc) +
+          numCell(`C${rn}`, vs > 0 ? 20 : 10, vs) +
+          numCell(`D${rn}`, vk > 0 ? 21 : 10, vk) +
+          numCell(`E${rn}`, vi > 0 ? 22 : 10, vi) +
           formulaCell(`F${rn}`, 12, `SUM(B${rn}:E${rn})`, vc + vs + vk + vi) +
           `</row>`
         );
@@ -412,7 +416,7 @@ window.MatadorExport = (() => {
         `</border>` +
         `</borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-        `<cellXfs count="19">` +
+        `<cellXfs count="23">` +
         `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` + // 0 default
         `<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 1 Title A1:K1
         `<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 2 Header neutral
@@ -432,6 +436,10 @@ window.MatadorExport = (() => {
         `<xf numFmtId="0" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` +
         `<xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
         `<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 18 Periode label
+        `<xf numFmtId="164" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 19 C > 0
+        `<xf numFmtId="164" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 20 S > 0
+        `<xf numFmtId="164" fontId="2" fillId="6" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 21 K > 0
+        `<xf numFmtId="164" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 22 I > 0
         `</cellXfs>` +
         `</styleSheet>`;
 
@@ -520,11 +528,15 @@ window.MatadorExport = (() => {
 
       trendRows.forEach((t, rIdx) => {
         const bg = rIdx % 2 === 1 ? 'F1F5F9' : 'FFFFFF';
+        const vc = Number(t.cuti || 0);
+        const vs = Number(t.sakit || 0);
+        const vk = Number(t.khusus || 0);
+        const vi = Number(t.ijin || 0);
         addBox(0, rIdx + 1, String(t.label || '').toUpperCase(), 'E2E8F0', true, 'ctr');
-        addBox(1, rIdx + 1, String(Number(t.cuti || 0)), bg, false, 'ctr');
-        addBox(2, rIdx + 1, String(Number(t.sakit || 0)), bg, false, 'ctr');
-        addBox(3, rIdx + 1, String(Number(t.khusus || 0)), bg, false, 'ctr');
-        addBox(4, rIdx + 1, String(Number(t.ijin || 0)), bg, false, 'ctr');
+        addBox(1, rIdx + 1, vc > 0 ? String(vc) : '-', vc > 0 ? '9DC3E6' : bg, vc > 0, 'ctr');
+        addBox(2, rIdx + 1, vs > 0 ? String(vs) : '-', vs > 0 ? 'F4B183' : bg, vs > 0, 'ctr');
+        addBox(3, rIdx + 1, vk > 0 ? String(vk) : '-', vk > 0 ? 'FFFF00' : bg, vk > 0, 'ctr');
+        addBox(4, rIdx + 1, vi > 0 ? String(vi) : '-', vi > 0 ? '92D050' : bg, vi > 0, 'ctr');
       });
 
       const totRowIdx = trendRows.length + 1;

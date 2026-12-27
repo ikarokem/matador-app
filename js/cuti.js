@@ -554,10 +554,23 @@ window.MatadorCuti = (() => {
       fetchRekap(deps, true);
     });
     document.getElementById('btnExportRekapXlsx')?.addEventListener('click', async () => {
-      const items = (state.rekapData && state.rekapData.items) || [];
-      if (items.length === 0) return deps.toast('Belum ada data rekap untuk diunduh.', 'warning');
+      const rawItems = (state.rekapData && state.rekapData.items) || [];
+      if (rawItems.length === 0) return deps.toast('Belum ada data rekap untuk diunduh.', 'warning');
+      const teamMap = {};
+      (b.teamMembers || []).forEach((m) => { teamMap[m.id] = m; });
+      const items = rawItems
+        .map((r) => ({ ...r, jabatan: r.jabatan || (teamMap[r.id] && teamMap[r.id].jabatan) || '-' }))
+        .sort((a, c) =>
+          String(a.nama || '').localeCompare(String(c.nama || ''), 'id', { sensitivity: 'base' }) ||
+          String(a.id || '').localeCompare(String(c.id || ''))
+        );
+      const companyName = (window.MatadorAuth && window.MatadorAuth.getPublicSettings && window.MatadorAuth.getPublicSettings().namaPerusahaan) || '';
       try {
-        await deps.Export.exportRekapCutiXlsx(items, `Rekap_Cuti_Matador_${state.rekapBulan || b.tahun}.xlsx`);
+        await deps.Export.exportRekapCutiXlsx(items, `Rekap_Absen_Karyawan_${state.rekapBulan || b.tahun}.xlsx`, {
+          companyName,
+          tahun: b.tahun,
+          bulan: state.rekapBulan
+        });
         deps.toast('Rekap Excel berhasil diunduh (ID bertipe teks).', 'success');
       } catch (err) {
         deps.toast(err.message, 'warning');

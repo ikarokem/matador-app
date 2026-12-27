@@ -691,10 +691,10 @@
 
     const trenCuti = (s.trenCutiBulanan && s.trenCutiBulanan.length > 0) ? s.trenCutiBulanan : [];
     const trenSeries = [
-      { key: 'cuti', label: 'Cuti', color: '#2563eb' },
-      { key: 'sakit', label: 'Sakit', color: '#ef4444' },
-      { key: 'ijin', label: 'Ijin', color: '#f59e0b' },
-      { key: 'khusus', label: 'Khusus', color: '#7c3aed' }
+      { key: 'cuti', label: 'Cuti', color: '#5B9BD5' },
+      { key: 'sakit', label: 'Sakit', color: '#ED7D31' },
+      { key: 'khusus', label: 'Khusus', color: '#EAB308' },
+      { key: 'ijin', label: 'Ijin', color: '#70AD47' }
     ];
     const trenNormalized = trenCuti.map((t) => {
       const hasBreakdown = t.cuti !== undefined || t.sakit !== undefined || t.ijin !== undefined || t.khusus !== undefined;

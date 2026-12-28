@@ -232,8 +232,7 @@ window.MatadorCuti = (() => {
       ? `<tr><td colspan="${showAksiCol ? 6 : 5}" style="color:var(--text-muted);">${isSup ? 'Belum ada pengajuan yang sesuai filter.' : 'Belum ada riwayat ijin / cuti yang tercatat.'}</td></tr>`
       : filtered.map((p) => {
         const user = window.MatadorAuth.getUser() || {};
-        const canCancelPending = p.status === 'Menunggu' && (isSup || (role === 'Leader' && (p.idKaryawan === user.id || p.diajukanOleh === user.id)));
-        const canCancelApproved = p.status === 'Approved' && isSup;
+        const canCancelPending = p.status === 'Menunggu' && role === 'Leader' && (p.idKaryawan === user.id || p.diajukanOleh === user.id);
         const onBehalf = p.diajukanOleh && p.diajukanOleh !== p.idKaryawan;
         const tglText = p.tanggalMulai === p.tanggalSelesai
           ? formatTanggalId(p.tanggalMulai)
@@ -269,9 +268,12 @@ window.MatadorCuti = (() => {
             ${showAksiCol ? `
               <td class="no-print sticky-col-right" style="white-space:nowrap;">
                 <div style="display:flex; gap:6px; flex-wrap:nowrap;">
-                  ${isSup && p.status === 'Menunggu' ? `<button type="button" class="btn btn-primary btn-sm" data-decide-id="${esc(p.idPengajuan)}">Proses</button>` : ''}
-                  ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
-                  ${canCancelApproved ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan &amp; Kembalikan</button>` : ''}
+                  ${isSup ? `
+                    <button type="button" class="btn btn-secondary btn-sm" data-edit-id="${esc(p.idPengajuan)}">Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-delete-id="${esc(p.idPengajuan)}">Hapus</button>
+                  ` : `
+                    ${canCancelPending ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel-id="${esc(p.idPengajuan)}">Batalkan</button>` : ''}
+                  `}
                 </div>
               </td>
             ` : ''}
@@ -526,10 +528,17 @@ window.MatadorCuti = (() => {
       render(deps);
     });
 
-    document.querySelectorAll('[data-decide-id]').forEach((btn) => {
+    document.querySelectorAll('[data-edit-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const p = (b.pengajuan || []).find((x) => x.idPengajuan === btn.getAttribute('data-decide-id'));
-        if (p) showDecideModal(deps, p);
+        const p = (b.pengajuan || []).find((x) => x.idPengajuan === btn.getAttribute('data-edit-id'));
+        if (p) showEditPengajuanModal(deps, p);
+      });
+    });
+
+    document.querySelectorAll('[data-delete-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = (b.pengajuan || []).find((x) => x.idPengajuan === btn.getAttribute('data-delete-id'));
+        if (p) handleDeletePengajuan(deps, p);
       });
     });
 
@@ -822,6 +831,7 @@ window.MatadorCuti = (() => {
           return;
         }
         localStorage.removeItem(DRAFT_KEY);
+        state.rekapData = null;
         closeModal();
         toast(res.message, res.data && res.data.peringatanSaldo ? 'warning' : 'success');
         fetchBootstrap(deps, false);
@@ -833,71 +843,154 @@ window.MatadorCuti = (() => {
     });
   }
 
-  function showDecideModal(deps, p) {
+  function showEditPengajuanModal(deps, p) {
     const { callCuti, openModal, closeModal, toast } = deps;
+    const isPending = p.status === 'Menunggu';
     openModal(
-      `Persetujuan — ${p.namaKaryawan}`,
+      `Edit Pengajuan — ${p.namaKaryawan}`,
       `
-      <div style="font-size:0.88rem; margin-bottom:12px;">
-        <div><strong>Tanggal:</strong> ${esc(p.tanggalMulai)} s.d. ${esc(p.tanggalSelesai)} (${esc(p.jumlahHari)} hari)</div>
-        <div><strong>Alasan:</strong> ${esc(p.alasan)}</div>
+      <div style="font-size:0.86rem; margin-bottom:12px; color:var(--text-muted);">
+        <span class="id-pill">${esc(p.idKaryawan)}</span> · <strong>${esc(p.namaKaryawan)}</strong> (${esc(p.divisi || '-')})
       </div>
 
-      ${p.peringatanSaldo ? `<div class="alert alert-warning">⚠️ Pengajuan Cuti (${esc(p.jumlahHari)} hr) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hr).</div>` : ''}
-      ${p.peringatanBentrok && p.peringatanBentrok.bentrok ? `<div class="alert alert-conflict">⚠️ <strong>PERINGATAN BENTROK TIM:</strong> ${esc(p.peringatanBentrok.daftarLain.join(', '))}</div>` : ''}
+      ${isPending && p.peringatanSaldo ? `<div class="alert alert-warning">⚠️ Pengajuan Cuti (${esc(p.jumlahHari)} hr) melebihi sisa saldo (${esc(p.sisaSaldoSaatIni)} hr).</div>` : ''}
+      ${isPending && p.peringatanBentrok && p.peringatanBentrok.bentrok ? `<div class="alert alert-conflict">⚠️ <strong>PERINGATAN BENTROK TIM:</strong> ${esc(p.peringatanBentrok.daftarLain.join(', '))}</div>` : ''}
 
-      <form id="decideForm">
-        <div class="form-group">
-          <label class="form-label" for="dJenis">Jenis Ijin (dapat diubah sebelum Approved)</label>
-          <select id="dJenis" class="form-control">
-            <option value="Cuti" ${p.jenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
-            <option value="Sakit" ${p.jenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
-            <option value="Ijin" ${p.jenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
-            <option value="Khusus" ${p.jenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="dCatatan">Catatan Supervisor</label>
-          <textarea id="dCatatan" class="form-control" rows="2" placeholder="Opsional untuk Approved, disarankan diisi jika Ditolak..."></textarea>
-        </div>
+      <form id="editCutiForm">
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-          <button type="button" class="btn btn-danger" id="btnRejectCuti">✕ Tolak</button>
-          <button type="button" class="btn btn-primary" id="btnApproveCuti">✓ Setujui</button>
+          <div class="form-group">
+            <label class="form-label" for="eJenis">Jenis Pengajuan</label>
+            <select id="eJenis" class="form-control" required>
+              <option value="Cuti" ${p.jenis === 'Cuti' ? 'selected' : ''}>Cuti</option>
+              <option value="Sakit" ${p.jenis === 'Sakit' ? 'selected' : ''}>Sakit</option>
+              <option value="Ijin" ${p.jenis === 'Ijin' ? 'selected' : ''}>Ijin</option>
+              <option value="Khusus" ${p.jenis === 'Khusus' ? 'selected' : ''}>Khusus</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eStatus">Status</label>
+            <select id="eStatus" class="form-control" required>
+              <option value="Menunggu" ${p.status === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
+              <option value="Approved" ${p.status === 'Approved' ? 'selected' : ''}>Approved</option>
+              <option value="Ditolak" ${p.status === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
+              <option value="Dibatalkan" ${p.status === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
+            </select>
+          </div>
         </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="eMulai">Tanggal Mulai</label>
+            <input type="date" id="eMulai" class="form-control" value="${esc(p.tanggalMulai)}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eSelesai">Tanggal Selesai</label>
+            <input type="date" id="eSelesai" class="form-control" value="${esc(p.tanggalSelesai)}" required>
+          </div>
+        </div>
+
+        <div id="eDurasiInfo" class="alert alert-info" style="padding:8px 12px;"></div>
+
+        <div class="form-group">
+          <label class="form-label" for="eAlasan">Alasan</label>
+          <textarea id="eAlasan" class="form-control" rows="2" required>${esc(p.alasan || '')}</textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="eCatatan">Catatan Supervisor</label>
+          <textarea id="eCatatan" class="form-control" rows="2" placeholder="Opsional...">${esc(p.catatan || '')}</textarea>
+        </div>
+
+        ${isPending ? `
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+            <button type="button" class="btn btn-danger" id="btnEditReject">✕ Tolak</button>
+            <button type="button" class="btn btn-primary" id="btnEditApprove">✓ Setujui</button>
+          </div>
+          <button type="submit" class="btn btn-secondary" id="btnSaveEditCuti" style="width:100%;">Simpan Perubahan</button>
+        ` : `
+          <button type="submit" class="btn btn-primary" id="btnSaveEditCuti" style="width:100%;">Simpan Perubahan</button>
+        `}
       </form>
       `
     );
 
-    const submitDecision = async (keputusan) => {
-      const btnA = document.getElementById('btnApproveCuti');
-      const btnR = document.getElementById('btnRejectCuti');
-      btnA.disabled = true;
-      btnR.disabled = true;
+    const updateEditDurasi = () => {
+      const m = document.getElementById('eMulai').value;
+      const s = document.getElementById('eSelesai').value;
+      const box = document.getElementById('eDurasiInfo');
+      if (!m || !s) {
+        box.className = 'alert alert-warning';
+        box.textContent = 'Pilih tanggal mulai dan selesai.';
+        return;
+      }
+      const days = Math.round((new Date(s + 'T00:00:00Z') - new Date(m + 'T00:00:00Z')) / 86400000) + 1;
+      if (days <= 0) {
+        box.className = 'alert alert-danger';
+        box.textContent = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+      } else {
+        box.className = 'alert alert-info';
+        box.textContent = `Durasi: ${days} hari`;
+      }
+    };
+    document.getElementById('eMulai').addEventListener('change', updateEditDurasi);
+    document.getElementById('eSelesai').addEventListener('change', updateEditDurasi);
+    updateEditDurasi();
+
+    const submitEdit = async (overrideStatus) => {
+      const btnSave = document.getElementById('btnSaveEditCuti');
+      const btnApp = document.getElementById('btnEditApprove');
+      const btnRej = document.getElementById('btnEditReject');
+      [btnSave, btnApp, btnRej].forEach((el) => { if (el) el.disabled = true; });
       try {
-        const res = await callCuti('decidePengajuan', {
+        const res = await callCuti('editPengajuan', {
           idPengajuan: p.idPengajuan,
-          keputusan,
-          jenisBaru: document.getElementById('dJenis').value,
-          catatan: document.getElementById('dCatatan').value.trim()
+          jenis: document.getElementById('eJenis').value,
+          status: overrideStatus || document.getElementById('eStatus').value,
+          tanggalMulai: document.getElementById('eMulai').value,
+          tanggalSelesai: document.getElementById('eSelesai').value,
+          alasan: document.getElementById('eAlasan').value.trim(),
+          catatan: document.getElementById('eCatatan').value.trim()
         }, { isWrite: true });
         if (!res.success) {
           toast(res.message, 'danger');
-          btnA.disabled = false;
-          btnR.disabled = false;
+          [btnSave, btnApp, btnRej].forEach((el) => { if (el) el.disabled = false; });
           return;
         }
+        state.rekapData = null;
         closeModal();
         toast(res.message, 'success');
         fetchBootstrap(deps, false);
       } catch (err) {
         toast(err.message, 'danger');
-        btnA.disabled = false;
-        btnR.disabled = false;
+        [btnSave, btnApp, btnRej].forEach((el) => { if (el) el.disabled = false; });
       }
     };
 
-    document.getElementById('btnApproveCuti').addEventListener('click', () => submitDecision('Approved'));
-    document.getElementById('btnRejectCuti').addEventListener('click', () => submitDecision('Ditolak'));
+    document.getElementById('editCutiForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitEdit(null);
+    });
+    document.getElementById('btnEditApprove')?.addEventListener('click', () => submitEdit('Approved'));
+    document.getElementById('btnEditReject')?.addEventListener('click', () => submitEdit('Ditolak'));
+  }
+
+  async function handleDeletePengajuan(deps, p) {
+    const infoSaldo = p.status === 'Approved' && p.jenis === 'Cuti'
+      ? ' Saldo cuti karyawan akan dikembalikan otomatis.'
+      : '';
+    if (!confirm(`Hapus permanen pengajuan ${p.jenis} milik ${p.namaKaryawan} (${p.tanggalMulai} s.d. ${p.tanggalSelesai})?${infoSaldo}`)) return;
+    try {
+      const res = await deps.callCuti('deletePengajuan', { idPengajuan: p.idPengajuan }, { isWrite: true });
+      if (!res.success) {
+        deps.toast(res.message, 'danger');
+        return;
+      }
+      state.rekapData = null;
+      deps.toast(res.message, 'success');
+      fetchBootstrap(deps, false);
+    } catch (err) {
+      deps.toast(err.message, 'danger');
+    }
   }
 
   async function handleCancel(deps, idPengajuan) {
@@ -908,6 +1001,7 @@ window.MatadorCuti = (() => {
         deps.toast(res.message, 'danger');
         return;
       }
+      state.rekapData = null;
       deps.toast(res.message, 'success');
       fetchBootstrap(deps, false);
     } catch (err) {
